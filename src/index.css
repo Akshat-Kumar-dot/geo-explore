@@ -45,3 +45,9 @@ html.dark .maplibregl-ctrl-icon { filter: invert(1); }
 html.dark .brand-mark .facet-dark { fill: #d9d9d9; }
 html.dark .brand-mark .facet-mid { fill: #5d9aa6; }
 html.dark .brand-mark .facet-light { fill: #8fb8c0; }
+
+.gem-popup .maplibregl-popup-content { @apply bg-surface text-ink rounded-xl shadow-float px-3.5 py-3 font-sans; }
+.gem-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: rgb(var(--c-surface)); }
+.gem-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: rgb(var(--c-surface)); }
+.gem-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: rgb(var(--c-surface)); }
+.gem-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: rgb(var(--c-surface)); }

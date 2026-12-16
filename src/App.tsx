@@ -11,7 +11,7 @@ import Sidebar from './components/Sidebar';
 import SourceDialog, { type SourceTab } from './components/SourceDialog';
 import TagDialog from './components/TagDialog';
 import { BELTS, INDIA, VIEWS, loadData, num, reviewHint, sortMines, type AppData, type View } from './lib/data';
-import { CAN_SAVE, NO_FILTER, passes, siteOf, useReviews, type Filter, type Show } from './lib/reviews';
+import { CAN_SAVE, NO_FILTER, isTyping, passes, siteOf, useReviews, type Filter, type Show } from './lib/reviews';
 
 /** ?view=iron&review=akshat&id=IND00205 reopens the same mine in the same review. */
 const params = new URLSearchParams(window.location.search);
@@ -35,6 +35,9 @@ export default function App() {
   const [reviewSlug, setReviewSlug] = useState<string | null>(params.get('review'));
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [show, setShow] = useState<Show>('tags');
+  const [gemShown, setGemShown] = useState(false);
+  /** The GEM mine whose popup is open; `fit` also brings the open outline into view with it. */
+  const [gemOpen, setGemOpen] = useState<{ id: string; fit: boolean } | null>(null);
   const work = useReviews();
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
 
@@ -42,7 +45,9 @@ export default function App() {
     loadData().then(setData, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
 
-  const select = useCallback((id: string | null) => { setSelectedId(id); setSourceTab(null); }, []);
+  const select = useCallback((id: string | null) => { setSelectedId(id); setSourceTab(null); setGemOpen(null); }, []);
+  const openGem = useCallback((id: string | null) => setGemOpen(id ? { id, fit: false } : null), []);
+  const gemMine = data?.gem.features.find((f) => f.properties.id === gemOpen?.id)?.properties ?? null;
   const mine = data?.[view].features.find((f) => f.properties.id === selectedId)?.properties ?? null;
 
   /** The open review, or null for the original data. Only its owner can change it. */
@@ -74,8 +79,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (dialogOpen) return;
       if (e.key === 'Escape') select(null);
-      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
-      if (e.key.toLowerCase() === 'o' && review && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) changeShow(show === 'tags' ? 'original' : 'tags');
+      if (e.key.toLowerCase() === 'o' && review && !isTyping() && !e.ctrlKey && !e.metaKey && !e.altKey) changeShow(show === 'tags' ? 'original' : 'tags');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -151,6 +155,7 @@ export default function App() {
               filters={review && (
                 <ReviewFilters
                   review={review} mines={ordered} show={show} filter={filter} editable={editable}
+                  editingAs={work.reviews.find((r) => r.slug === work.me)?.name ?? null}
                   onFilter={setFilter} onTags={() => setEditTags('all')} onEditAs={() => work.setMe(review.slug)}
                 />
               )}
@@ -161,6 +166,7 @@ export default function App() {
             <div className="min-h-0 h-[46%] shrink-0 md:absolute md:z-10 md:top-3 md:right-3 md:h-auto md:max-h-[calc(100%-24px)] md:w-[348px] md:flex md:rounded-xl md:shadow-float overflow-hidden border-t md:border-0 border-line">
               <MineCard
                 key={mine.id} mine={mine} data={data} view={view} onSource={setSourceTab} onClose={() => select(null)}
+                onShowMine={() => { setGemShown(true); setGemOpen({ id: mine.iron_mine_id, fit: true }); }}
                 review={review && (
                   <ReviewPanel
                     key={`${review.slug}/${mine.id}`} review={review} id={mine.id} hint={reviewHint(mine)} editable={editable} saving={work.saving} failed={work.error !== null}
@@ -172,17 +178,34 @@ export default function App() {
             </div>
           )}
           <div className="relative flex-1 min-w-0 min-h-0">
-            <MineMap data={data} view={view} review={review} show={show} filter={filter} selected={mine} focus={focus} onSelect={select} />
-            {review && (
-              <div role="group" aria-label="What the map shows" className="absolute top-3 left-3 flex rounded-lg bg-surface shadow-float p-1">
-                {([['original', 'Original data'], ['tags', `${review.name}'s tags`]] as const).map(([id, label]) => (
-                  <button
-                    key={id} onClick={() => changeShow(id)} aria-pressed={show === id}
-                    className={`h-8 px-3 rounded-md text-[13px] transition-colors ${show === id ? 'bg-ink text-surface font-medium' : 'text-ink hover:bg-surfaceAlt'}`}
-                  >{label}</button>
-                ))}
+            <MineMap
+              data={data} view={view} review={review} show={show} filter={filter} selected={mine} focus={focus}
+              gemShown={gemShown} gemMine={gemMine} gemFit={gemOpen?.fit ?? false} onSelect={select} onGem={openGem}
+            />
+            <div className="absolute top-3 left-3 flex flex-col items-start gap-2">
+              {review && (
+                <div role="group" aria-label="What the map shows" className="flex rounded-lg bg-surface shadow-float p-1">
+                  {([['original', 'Original data'], ['tags', `${review.name}'s tags`]] as const).map(([id, label]) => (
+                    <button
+                      key={id} onClick={() => changeShow(id)} aria-pressed={show === id}
+                      className={`h-8 px-3 rounded-md text-[13px] transition-colors ${show === id ? 'bg-ink text-surface font-medium' : 'text-ink hover:bg-surfaceAlt'}`}
+                    >{label}</button>
+                  ))}
+                </div>
+              )}
+              <div className="rounded-lg bg-surface shadow-float px-3 py-2 text-[13px]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={gemShown} onChange={(e) => { setGemShown(e.target.checked); setGemOpen(null); }} className="w-4 h-4" />
+                  All GEM iron mines <span className="num text-muted">{num(data.gem.features.length)}</span>
+                </label>
+                {gemShown && (
+                  <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#e11d8f] ring-1 ring-white" />Exact location</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-white border-2 border-[#e11d8f]" />Approximate</span>
+                  </p>
+                )}
               </div>
-            )}
+            </div>
           </div>
         </main>
       )}

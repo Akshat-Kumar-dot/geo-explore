@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
 import Modal from './Modal';
 import { downloadReview, everySite, siteOf, type Review } from '../lib/reviews';
-import { SOURCES, VIEWS, dataFile, localFile, num, type AppData, type View } from '../lib/data';
+import { SOURCES, VIEWS, dataFile, gemFile, localFile, num, type AppData, type View } from '../lib/data';
 
 const FORMATS = [
   { ext: 'csv', label: 'CSV' },
@@ -74,6 +74,15 @@ export default function DownloadDialog({ data, reviews, onClose }: { data: AppDa
             </div>
           </li>
         ))}
+        <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+          <div className="min-w-0">
+            <div className="text-[14px]">All GEM iron mines, with coordinates</div>
+            <div className="text-[12.5px] text-muted num">{num(data.gem.features.length)} mines worldwide, {data.gem.features.filter((f) => f.properties.country === 'India').length} in India</div>
+          </div>
+          <div className="flex gap-2">
+            {FORMATS.map((f) => <a key={f.ext} className="btn" href={gemFile(f.ext)} download aria-label={`All GEM iron mines, ${f.label}`}><Download size={14} />{f.label}</a>)}
+          </div>
+        </li>
       </ul>
 
       <h3 className="mt-6 text-[14px] font-semibold">Original sources</h3>

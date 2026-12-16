@@ -5,8 +5,8 @@ import {
 } from '../lib/reviews';
 
 /** Sidebar controls for one review: progress, and filters that apply to both the list and the map. */
-export default function ReviewFilters({ review, mines, show, filter, editable, onFilter, onTags, onEditAs }: {
-  review: Review; mines: Mine[]; show: Show; filter: Filter; editable: boolean;
+export default function ReviewFilters({ review, mines, show, filter, editable, editingAs, onFilter, onTags, onEditAs }: {
+  review: Review; mines: Mine[]; show: Show; filter: Filter; editable: boolean; editingAs: string | null;
   onFilter: (f: Filter) => void; onTags: () => void; onEditAs: () => void;
 }) {
   const count = { todo: 0, reviewed: 0, check: 0 };
@@ -35,8 +35,20 @@ export default function ReviewFilters({ review, mines, show, filter, editable, o
       </div>
       {!editable && (
         <div className="mt-3 rounded-lg bg-surfaceAlt px-3 py-2.5">
-          <p>View only.{CAN_SAVE ? ` Are you ${review.name}?` : ' Run the app with "npm run dev" to edit.'}</p>
-          {CAN_SAVE && <button onClick={onEditAs} className="btn mt-2">Yes, let me edit</button>}
+          {!CAN_SAVE ? <p>View only. Run the app with "npm run dev" to edit.</p> : editingAs ? (
+            <>
+              <p>View only. You are working as <b className="font-semibold">{editingAs}</b> on this computer.</p>
+              <button
+                onClick={() => { if (window.confirm(`Are you ${review.name}? Your changes will be saved in ${review.name}'s review, not in ${editingAs}'s.`)) onEditAs(); }}
+                className="link mt-1.5 text-[12px]"
+              >I am {review.name}</button>
+            </>
+          ) : (
+            <>
+              <p>View only. Are you {review.name}?</p>
+              <button onClick={onEditAs} className="btn mt-2">Yes, let me edit</button>
+            </>
+          )}
         </div>
       )}
 

@@ -11,7 +11,11 @@ map can be downloaded.
 | **All mines** | 1,204 outlines | Every Indian mine outline in Maus et al. 2022, any mineral |
 | **Iron mines** | 184 outlines + 17 points | Outlines inside the three iron belts, plus iron mines there that have no outline |
 
-Click a mine to open its card. The **Source** part of the card opens:
+Tick **All GEM iron mines** on the map to see every iron mine in the GEM tracker: 980 worldwide, 252 of them in India.
+A solid dot is an exact location and a hollow one is approximate. Click a dot for its name, coordinates and source row.
+
+Click a mine to open its card. It gives the nearest GEM iron mine with its coordinates and distance, and **Show on map**
+brings both into view. The **Source** part of the card opens:
 
 1. **Original source:** the row in the Maus file and the row in the GEM spreadsheet.
 2. **How we got it:** the steps from that row to this record.
@@ -98,7 +102,7 @@ their size. Without them the map still works, and the download list links to the
 | --- | --- | --- | --- |
 | [Maus et al. 2022, Global-scale mining polygons v2](https://doi.org/10.1594/PANGAEA.942325) | Outlines | CC BY-SA 4.0 | `data/raw/global_mining_polygons_v2.gpkg` |
 | [Global Energy Monitor, Global Iron Ore Mines Tracker, September 2026 (V1)](https://globalenergymonitor.org/projects/global-iron-ore-mines-tracker/) | Iron mine names, locations, status | CC BY 4.0 | `data/raw/gem/*.xlsx` |
-| [Jasansky et al. 2023, Open database on global coal and metal mine production](https://zenodo.org/records/7369478) | A few iron mine locations in Goa | CC BY 4.0 | `data/raw/open_database_mine_production.zip`, unzipped to `data/raw/mine_production/` |
+| [Jasansky et al. 2023, Open database on global coal and metal mine production](https://zenodo.org/records/7369478) | Read by `build_iron_inventory.py`; not shown on the map | CC BY 4.0 | `data/raw/open_database_mine_production.zip`, unzipped to `data/raw/mine_production/` |
 | Extra iron mine points (optional) | Mines GEM does not list | | `data/raw/iron_points_extra.csv` with `name,lat,lon,source[,precision]` |
 
 ## Rebuilding the data
@@ -131,9 +135,10 @@ checking sites. The website's reviews replace it.
 | `belt` | Which iron belt it is in; blank if none |
 | `area_ha`, `lat`, `lon` | Area in hectares, and a point inside the outline |
 | `iron_tag` | `0km`, `1km`, `2km` or `none`: the match described above. `gem mine` for points |
-| `iron_mine`, `iron_mine_km` | The matched (or nearest) iron mine and its distance |
-| `iron_mine_location` | `exact` or `approximate`, as the source gives it |
-| `iron_mine_status`, `iron_mine_dataset`, `iron_mine_id` | Status, which dataset it is from, and its id there |
+| `iron_mine`, `iron_mine_km` | The matched (or nearest) GEM iron mine and its distance |
+| `iron_mine_lat`, `iron_mine_lon` | That iron mine's coordinates in GEM |
+| `iron_mine_location` | `exact` or `approximate`, as GEM gives it |
+| `iron_mine_status`, `iron_mine_id` | Its status and GEM asset ID |
 | `checked_mineral` | Mineral typed in the review workbook; blank until checked |
 | `nearest_outline_km` | For points only: distance to the nearest outline |
 | `source_file`, `source_row` | The original file and row. For Maus this is the `fid` column; for GEM, the Excel row |

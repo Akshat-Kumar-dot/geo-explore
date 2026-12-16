@@ -67,9 +67,8 @@ function SourceBlock({ source, heading, file, where, jump = false, children }: {
 }
 
 function Original({ mine, data, toIron }: { mine: Mine; data: AppData; toIron: boolean }) {
-  const { maus, gem, jasansky } = data.sources;
-  const isGem = mine.iron_mine_dataset === 'GEM';
-  const row = (isGem ? gem : jasansky).rows[mine.iron_mine_id];
+  const { maus, gem } = data.sources;
+  const row = gem.rows[mine.iron_mine_id];
   return (
     <>
       {mine.shape === 'outline' && (
@@ -85,12 +84,11 @@ function Original({ mine, data, toIron }: { mine: Mine; data: AppData; toIron: b
       )}
       {row && (
         <SourceBlock
-          jump={toIron} source={isGem ? 'gem' : 'jasansky'}
+          jump={toIron} source="gem"
           heading={mine.shape === 'point' ? 'The mine' : mine.iron_tag === 'none' ? 'The nearest iron mine (not a match)' : 'The iron mine it was matched to'}
-          file={(isGem ? gem : jasansky).file}
-          where={isGem ? `Excel row ${row.row}, sheet "${gem.table}"` : `Row ${row.row} of ${num(jasansky.total)} (column "fid")`}
+          file={gem.file} where={`Excel row ${row.row}, sheet "${gem.table}"`}
         >
-          <RecordTable values={row.values} letters={isGem ? gem.letters : undefined} />
+          <RecordTable values={row.values} letters={gem.letters} />
         </SourceBlock>
       )}
     </>

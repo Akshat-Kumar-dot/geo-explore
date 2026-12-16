@@ -48,6 +48,9 @@ export const passes = (r: Review, f: Filter, m: Mine) => {
     && (!f.iron.length || f.iron.includes(m.iron_tag));
 };
 
+/** True while a key press belongs to a text box or a dialog, so shortcuts must leave it alone. */
+export const isTyping = () => Boolean(document.activeElement?.matches('textarea, select, input:not([type=checkbox])') || document.querySelector('dialog[open]'));
+
 /* ------------------------------ loading and saving ------------------------------ */
 
 const API = '/api/reviews';
@@ -164,7 +167,7 @@ export function useReviews() {
 
 const COLUMNS = [
   'id', 'label', 'tags', 'review_status', 'note', 'reviewer', 'reviewed_on', 'shape', 'belt', 'area_ha', 'lat', 'lon',
-  'iron_tag', 'iron_mine', 'iron_mine_km', 'source_file', 'source_row', 'maps_link',
+  'iron_tag', 'iron_mine', 'iron_mine_km', 'iron_mine_lat', 'iron_mine_lon', 'source_file', 'source_row', 'maps_link',
 ] as const;
 
 /** Every site once: all Indian outlines, then the iron mines that have no outline. */
@@ -177,6 +180,7 @@ function exportRow(r: Review, m: Mine): Record<(typeof COLUMNS)[number], string 
     id: m.id, label: labelOf(tags), tags: tags.map((t) => t.name).join('; '), review_status: STATUS[s.status].label.toLowerCase(),
     note: s.note, reviewer: s.updated ? r.name : '', reviewed_on: s.updated.slice(0, 10), shape: m.shape, belt: m.belt,
     area_ha: m.area_ha, lat: m.lat, lon: m.lon, iron_tag: m.iron_tag, iron_mine: m.iron_mine, iron_mine_km: m.iron_mine_km,
+    iron_mine_lat: m.iron_mine_lat, iron_mine_lon: m.iron_mine_lon,
     source_file: m.source_file, source_row: m.source_row, maps_link: m.maps_link,
   };
 }

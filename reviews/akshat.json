@@ -11,6 +11,8 @@
     {"id":"cannot-tell","name":"Can't tell","color":"#f5f0e1","status":"unsure","meaning":"The image is not clear enough to decide."}
   ],
   "sites": {
-    "IND00292": {"status":"reviewed","tags":["factory"],"note":"looks to me like a cement factory","updated":"2026-12-16T04:06:38.193Z"}
+    "IND00097": {"status":"reviewed","tags":["power-plant"],"note":"it looks like a power plan to me kpcl","updated":"2026-12-16T04:27:47.663Z"},
+    "IND00292": {"status":"reviewed","tags":["factory"],"note":"looks to me like a cement factory","updated":"2026-12-16T04:06:38.193Z"},
+    "IND00796": {"status":"reviewed","tags":[],"note":"","updated":"2026-12-16T04:21:38.718Z"}
   }
 }

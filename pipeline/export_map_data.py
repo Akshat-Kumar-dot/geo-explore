@@ -6,6 +6,7 @@ minerals to show on the map). Writes to public/data/:
   india_mines.csv / .geojson / .kml       all Indian mine outlines (Maus et al. 2022)
   iron_belt_mines.csv / .geojson / .kml   outlines in the three iron belts, plus the GEM
                                           iron mines there that have no outline
+  gem_iron_mines.csv / .geojson / .kml    every iron mine in the GEM tracker, worldwide
   source_rows.json                        the untouched source row behind each record
 
 The website draws the GeoJSON files it offers for download, so what is on the map is
@@ -29,7 +30,6 @@ OUT = ROOT / "public" / "data"
 
 MAUS = RAW / "global_mining_polygons_v2.gpkg"
 GEM = sorted((RAW / "gem").glob("*.xlsx"))[-1]
-JASANSKY = RAW / "mine_production" / "data" / "facilities.gpkg"
 GEM_SHEET = "Main Data"
 NO_OUTLINE_KM = 2  # a GEM mine further than this from every outline counts as having none
 
@@ -65,26 +65,31 @@ def load_outlines() -> gpd.GeoDataFrame:
 
 
 def add_iron_match(polys: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """The iron mine behind each polygon's iron tag.
+    """The GEM iron mine behind each polygon's iron tag, or the nearest one when there is no match.
 
     The tag gives mines with an approximate location APPROX_EXTRA_KM of slack, so the
-    match uses the same rule: the mine that wins is the one that earned the tag.
+    match uses the same rule: the mine that wins is the one that earned the tag. Only GEM
+    mines are used. The few points from other datasets (Goa) do not change any tag, and
+    the export stops if that is ever no longer true.
     """
     pts = gpd.read_file(PROCESSED / "iron_points.geojson")
+    pts = pts[pts["source"].str.startswith("gem:")].reset_index(drop=True)
     polys_m, pts_m = polys.to_crs(METRIC_CRS), pts.to_crs(METRIC_CRS)
     slack = (pts["precision"] == "approximate") * APPROX_EXTRA_KM
     best = []
-    for geom in polys_m.geometry:
+    for geom, tag in zip(polys_m.geometry, polys["iron_tag"]):
         km = pts_m.distance(geom) / 1000
-        rank = pd.DataFrame({"eff": (km - slack).clip(lower=0), "km": km}).sort_values(["eff", "km"])
-        best.append((rank.index[0], rank["km"].iloc[0]))
+        near = pd.DataFrame({"eff": (km - slack).clip(lower=0), "km": km}).sort_values(["eff", "km"]).iloc[0]
+        earned = next((f"{b}km" for b in (0, 1, 2) if near["eff"] <= b), "none")
+        if earned != tag:
+            raise ValueError(f"GEM mines alone give {earned}, but the tag is {tag}")
+        best.append((km.idxmin(), km.min()) if tag == "none" else (near.name, near["km"]))
     hit = pts.loc[[i for i, _ in best]].reset_index(drop=True)
-    kind = hit["source"].str.split(":").str[0]
     polys["iron_mine"] = hit["name"]
     polys["iron_mine_km"] = [round(km, 2) for _, km in best]
+    polys["iron_mine_lat"], polys["iron_mine_lon"] = hit.geometry.y.round(6), hit.geometry.x.round(6)
     polys["iron_mine_location"] = hit["precision"]
     polys["iron_mine_status"] = hit["status"]
-    polys["iron_mine_dataset"] = kind.map({"gem": "GEM", "jasansky2023": "Jasansky"})
     polys["iron_mine_id"] = hit["source"].str.split(":").str[1]
     return polys
 
@@ -109,27 +114,43 @@ def mines_without_outline(polys: gpd.GeoDataFrame, gem: pd.DataFrame) -> gpd.Geo
         "id": mines["GEM asset ID"], "shape": "point", "belt": mines["belt"],
         "lat": mines["lat"].round(6), "lon": mines["lon"].round(6), "iron_tag": "gem mine",
         "iron_mine": mines["Asset name (English)"], "iron_mine_km": 0.0,
+        "iron_mine_lat": mines["lat"].round(6), "iron_mine_lon": mines["lon"].round(6),
         "iron_mine_location": mines["Coordinate accuracy"], "iron_mine_status": mines["Operating status"],
-        "iron_mine_dataset": "GEM", "iron_mine_id": mines["GEM asset ID"],
+        "iron_mine_id": mines["GEM asset ID"],
         "nearest_outline_km": mines["nearest_outline_km"],
         "source_file": rel(GEM), "source_row": mines["excel_row"],
     }, geometry=mines.geometry, crs=4326).sort_values(["belt", "iron_mine"])
+
+
+def gem_mines(gem: pd.DataFrame) -> gpd.GeoDataFrame:
+    """Every GEM iron mine, worldwide, with its coordinates."""
+    number = lambda c: pd.to_numeric(gem[c], errors="coerce")
+    return gpd.GeoDataFrame({
+        "id": gem["GEM asset ID"], "name": gem["Asset name (English)"], "country": gem["Country/area"],
+        "state": gem["Subnational unit"], "lat": gem["lat"].round(6), "lon": gem["lon"].round(6),
+        "location": gem["Coordinate accuracy"], "status": gem["Operating status"],
+        "capacity_ttpa": number("Design capacity (ttpa)"), "gem_page": gem["GEM wiki page"],
+        "source_file": rel(GEM), "source_row": gem["excel_row"],
+    }, geometry=gpd.points_from_xy(gem["lon"], gem["lat"]), crs=4326)
 
 
 def write_kml(path: Path, title: str, gdf: gpd.GeoDataFrame) -> None:
     ring = lambda r: " ".join(f"{x:.6f},{y:.6f}" for x, y in r.coords)
     marks = []
     for r in gdf.itertuples():
+        gem_only = hasattr(r, "gem_page")
         if r.geometry.geom_type == "Point":
             geom = f"<Point><coordinates>{r.geometry.x:.6f},{r.geometry.y:.6f}</coordinates></Point>"
-            name = r.iron_mine
+            name = r.name if gem_only else r.iron_mine
         else:
             holes = "".join(f"<innerBoundaryIs><LinearRing><coordinates>{ring(h)}</coordinates></LinearRing></innerBoundaryIs>"
                             for h in r.geometry.interiors)
             geom = ("<Polygon><outerBoundaryIs><LinearRing><coordinates>"
                     f"{ring(r.geometry.exterior)}</coordinates></LinearRing></outerBoundaryIs>{holes}</Polygon>")
             name = r.id
-        note = f"Source: {r.source_file}, row {r.source_row}. Nearest iron mine: {r.iron_mine} ({r.iron_mine_km} km)."
+        note = f"Source: {r.source_file}, row {r.source_row}. " + (
+            f"Iron mine, {r.status}, {r.location} location." if gem_only
+            else f"Nearest iron mine: {r.iron_mine} ({r.iron_mine_km} km) at {r.iron_mine_lat}, {r.iron_mine_lon}.")
         marks.append(f"<Placemark><name>{escape(str(name))}</name><description>{escape(note)}</description>"
                      f"<styleUrl>#mine</styleUrl>{geom}</Placemark>")
     path.write_text(
@@ -155,12 +176,11 @@ def write_layer(name: str, title: str, gdf: gpd.GeoDataFrame) -> None:
         json.dumps({"type": "FeatureCollection", "name": name, "features": features},
                    ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     write_kml(OUT / f"{name}.kml", title, gdf)
-    print(f"{name}: {len(gdf)} records ({gdf['shape'].value_counts().to_dict()})")
+    print(f"{name}: {len(gdf)} records ({gdf.geom_type.value_counts().to_dict()})")
 
 
-def source_rows(polys: gpd.GeoDataFrame, gem_all: pd.DataFrame, used_gem: set, used_jas: set) -> dict:
+def source_rows(gem_all: pd.DataFrame) -> dict:
     maus = pyogrio.read_dataframe(MAUS, where="ISO3_CODE = 'IND'", fid_as_index=True)
-    jas = pyogrio.read_dataframe(JASANSKY, fid_as_index=True)
     gem_cols = [c for c in gem_all.columns if c not in ("lat", "lon", "excel_row")]
     return {
         "maus": {
@@ -174,12 +194,7 @@ def source_rows(polys: gpd.GeoDataFrame, gem_all: pd.DataFrame, used_gem: set, u
             "file": rel(GEM), "table": GEM_SHEET, "total": len(gem_all),
             "letters": {c: get_column_letter(i + 1) for i, c in enumerate(gem_cols)},
             "rows": {r["GEM asset ID"]: {"row": int(r["excel_row"]), "values": {c: plain(r[c]) for c in gem_cols}}
-                     for _, r in gem_all[gem_all["GEM asset ID"].isin(used_gem)].iterrows()},
-        },
-        "jasansky": {
-            "file": rel(JASANSKY), "table": pyogrio.list_layers(JASANSKY)[0][0], "total": len(jas),
-            "rows": {r["facility_id"]: {"row": int(fid), "values": {c: plain(r[c]) for c in jas.columns if c != "geometry"}}
-                     for fid, r in jas[jas["facility_id"].isin(used_jas)].iterrows()},
+                     for _, r in gem_all.iterrows()},
         },
     }
 
@@ -194,7 +209,7 @@ def main() -> None:
     polys = add_review(add_iron_match(load_outlines()))
     polys["id"], polys["shape"], polys["source_file"] = polys["poly_id"], "outline", rel(MAUS)
     cols = ["id", "shape", "belt", "area_ha", "lat", "lon", "iron_tag", "iron_mine", "iron_mine_km",
-            "iron_mine_location", "iron_mine_status", "iron_mine_dataset", "iron_mine_id",
+            "iron_mine_lat", "iron_mine_lon", "iron_mine_location", "iron_mine_status", "iron_mine_id",
             "checked_mineral", "source_file", "source_row", "geometry"]
 
     points = mines_without_outline(polys, gem[gem["Country/area"] == "India"].copy())
@@ -204,9 +219,9 @@ def main() -> None:
     write_layer("india_mines", "All mine outlines in India", polys[cols])
     write_layer("iron_belt_mines", "Iron belt mines", iron)
 
-    used = pd.concat([polys[["iron_mine_dataset", "iron_mine_id"]], points[["iron_mine_dataset", "iron_mine_id"]]])
-    ids = lambda d: set(used.loc[used["iron_mine_dataset"] == d, "iron_mine_id"])
-    rows = source_rows(polys, gem, ids("GEM"), ids("Jasansky"))
+    write_layer("gem_iron_mines", "GEM iron mines", gem_mines(gem))
+
+    rows = source_rows(gem)
     (OUT / "source_rows.json").write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print("source rows:", {k: len(v["rows"]) for k, v in rows.items()})
 

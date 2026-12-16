@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { ChevronRight, ExternalLink, X } from 'lucide-react';
+import { ChevronRight, ExternalLink, MapPin, X } from 'lucide-react';
 import {
   TAGS, VIEWS, beltName, ironEvidence, num, type AppData, type Mine, type View,
 } from '../lib/data';
 import CardHeading from './CardHeading';
+import { Coordinates } from './GemPopup';
 import type { SourceTab } from './SourceDialog';
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -15,18 +16,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function MineCard({ mine, data, view, review, onSource, onClose }: {
-  mine: Mine; data: AppData; view: View; review: ReactNode; onSource: (tab: SourceTab) => void; onClose: () => void;
+export default function MineCard({ mine, data, view, review, onSource, onShowMine, onClose }: {
+  mine: Mine; data: AppData; view: View; review: ReactNode;
+  onSource: (tab: SourceTab) => void; onShowMine: () => void; onClose: () => void;
 }) {
   const point = mine.shape === 'point';
   const belt = beltName(mine.belt);
-  const isGem = mine.iron_mine_dataset === 'GEM';
-  const ironRow = (isGem ? data.sources.gem : data.sources.jasansky).rows[mine.iron_mine_id];
-  const wiki = isGem ? ironRow?.values['GEM wiki page'] : null;
+  const ironRow = data.sources.gem.rows[mine.iron_mine_id];
+  const wiki = ironRow?.values['GEM wiki page'];
 
   const sources: Array<{ tab: SourceTab; what: string; row: string }> = [
     ...(point ? [] : [{ tab: 'original' as const, what: 'Outline: Maus et al. 2022', row: `row ${mine.source_row}` }]),
-    { tab: 'iron', what: `${point ? 'Mine' : 'Iron mine'}: ${isGem ? 'GEM tracker' : 'Jasansky et al. 2023'}`, row: `${isGem ? 'Excel row' : 'row'} ${ironRow?.row}` },
+    { tab: 'iron', what: `${point ? 'Mine' : 'Iron mine'}: GEM tracker`, row: `Excel row ${ironRow?.row}` },
     { tab: 'how', what: 'How we got it', row: '' },
     { tab: 'current', what: `Current file: ${VIEWS[view].file}.csv`, row: `row ${mine.row}` },
   ];
@@ -52,15 +53,18 @@ export default function MineCard({ mine, data, view, review, onSource, onClose }
           </span>
         </Fact>
         {!point && (
-          <Fact label={mine.iron_tag === 'none' ? 'Nearest iron mine' : 'Matched to'}>
+          <Fact label="Nearest iron mine">
             {wiki ? <a className="link" href={String(wiki)} target="_blank" rel="noreferrer">{mine.iron_mine}</a> : mine.iron_mine}
+            <span className="block mt-1"><Coordinates lat={mine.iron_mine_lat} lon={mine.iron_mine_lon} /></span>
+            <span className="block text-muted">{mine.iron_mine_km === 0 ? 'Inside this outline' : `${num(mine.iron_mine_km, 2)} km from this outline`}, {mine.iron_mine_location} location</span>
+            <button onClick={onShowMine} className="btn mt-1.5 !h-8"><MapPin size={14} />Show on map</button>
           </Fact>
         )}
         {mine.iron_tag !== 'none' && mine.iron_mine_status && <Fact label="Mine status">{mine.iron_mine_status}</Fact>}
         {mine.checked_mineral && <Fact label="Mineral">{mine.checked_mineral} (checked by hand)</Fact>}
         {mine.area_ha !== null && <Fact label="Area"><span className="num">{num(mine.area_ha)} ha</span></Fact>}
         {point && <Fact label="Location">{mine.iron_mine_location === 'exact' ? 'Exact' : 'Approximate'}{`, ${num(mine.nearest_outline_km ?? 0, 2)} km from the nearest outline`}</Fact>}
-        <Fact label="Centre"><span className="num">{mine.lat.toFixed(5)}, {mine.lon.toFixed(5)}</span></Fact>
+        <Fact label={point ? 'Coordinates' : 'Outline centre'}><Coordinates lat={mine.lat} lon={mine.lon} /></Fact>
         <div className="mt-2 flex flex-wrap gap-2">
           <a className="btn" href={mine.maps_link} target="_blank" rel="noreferrer"><ExternalLink size={14} />Google Maps</a>
           {point && wiki && <a className="btn" href={String(wiki)} target="_blank" rel="noreferrer"><ExternalLink size={14} />GEM page</a>}

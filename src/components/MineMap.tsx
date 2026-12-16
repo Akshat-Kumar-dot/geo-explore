@@ -3,12 +3,14 @@ import {
   AttributionControl, FullscreenControl, Map as MLMap, Marker, NavigationControl, Popup, ScaleControl,
   type ExpressionSpecification, type GeoJSONSource, type MapMouseEvent,
 } from 'maplibre-gl';
-import { ALL_COLOR, INDIA, TAGS, num, type AppData, type Mine, type MineCollection, type View } from '../lib/data';
+import GemPopup from './GemPopup';
+import { ALL_COLOR, INDIA, TAGS, num, type AppData, type GemMine, type Mine, type MineCollection, type View } from '../lib/data';
 import { passes, siteColor, type Filter, type Review, type Show } from '../lib/reviews';
 
 /** Outlines are smaller than a pixel when zoomed out, so dots stand in for them until here. */
 const DOT_MAX_ZOOM = 10.5;
-const CLICKABLE = ['dots', 'fill', 'points'];
+/** Topmost first: an iron mine's dot can be clicked even where it lies on an outline. */
+const CLICKABLE = ['points', 'gem', 'dots', 'fill'];
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const COLOR: ExpressionSpecification = ['get', 'color'];
@@ -30,29 +32,26 @@ function drawn(mines: MineCollection, view: View, review: Review | null, show: S
   };
 }
 
-/** The matched iron mine's own location, read from its GEM source row. */
-function mineLocation(mine: Mine, data: AppData): [number, number] | null {
-  if (mine.shape === 'point' || mine.iron_mine_dataset !== 'GEM') return null;
-  const [lat, lon] = String(data.sources.gem.rows[mine.iron_mine_id]?.values.Coordinates ?? '').split(',').map(Number);
-  return Number.isFinite(lat) && Number.isFinite(lon) ? [lon, lat] : null;
-}
-
 function bounds(f: MineCollection['features'][number]): [number, number, number, number] {
   const pts = f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates[0];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+/** Space the card covers on the right of a wide map. */
+const sideRoom = (map: MLMap) => (window.matchMedia('(min-width: 768px)').matches && map.getContainer().clientWidth > 480 ? 376 : 30);
+
 export interface Focus { bbox: [number, number, number, number] }
 
-export default function MineMap({ data, view, review, show, filter, selected, focus, onSelect }: {
+export default function MineMap({ data, view, review, show, filter, selected, focus, gemShown, gemMine, gemFit, onSelect, onGem }: {
   data: AppData; view: View; review: Review | null; show: Show; filter: Filter;
-  selected: Mine | null; focus: Focus; onSelect: (id: string | null) => void;
+  selected: Mine | null; focus: Focus; gemShown: boolean; gemMine: GemMine | null; gemFit: boolean;
+  onSelect: (id: string | null) => void; onGem: (id: string | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MLMap | null>(null);
-  const select = useRef(onSelect);
-  useEffect(() => { select.current = onSelect; }, [onSelect]);
+  const act = useRef({ onSelect, onGem });
+  useEffect(() => { act.current = { onSelect, onGem }; }, [onSelect, onGem]);
   const openId = selected?.id ?? null;
 
   useEffect(() => {
@@ -82,6 +81,7 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     m.on('load', () => {
       m.addSource('mines', { type: 'geojson', data: EMPTY });
       m.addSource('dots', { type: 'geojson', data: EMPTY });
+      m.addSource('gem', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'fill', type: 'fill', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': COLOR, 'fill-opacity': 0.16 } });
       // A dark casing keeps the outline visible on pale, bare ground.
       m.addLayer({ id: 'casing', type: 'line', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4 } });
@@ -90,6 +90,15 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
       m.addLayer({
         id: 'dots', type: 'circle', source: 'dots', maxzoom: DOT_MAX_ZOOM,
         paint: { 'circle-color': COLOR, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.6, 10, 5.5], 'circle-stroke-color': '#101820', 'circle-stroke-width': 1 },
+      });
+      // GEM iron mines: solid where the location is exact, hollow where it is approximate.
+      m.addLayer({
+        id: 'gem', type: 'circle', source: 'gem',
+        paint: {
+          'circle-color': ['match', ['get', 'location'], 'exact', '#e11d8f', '#ffffff'],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.8, 10, 5, 14, 7],
+          'circle-stroke-color': ['match', ['get', 'location'], 'exact', '#ffffff', '#e11d8f'], 'circle-stroke-width': 1.8,
+        },
       });
       m.addLayer({
         id: 'points', type: 'circle', source: 'mines', filter: ['==', ['geometry-type'], 'Point'],
@@ -101,16 +110,22 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     const tip = new Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'mine-tip' });
     const hit = (e: MapMouseEvent) => {
       const layers = CLICKABLE.filter((id) => m.getLayer(id));
-      return layers.length ? m.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers })[0] : undefined;
+      const found = layers.length ? m.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers }) : [];
+      return layers.map((id) => found.find((f) => f.layer.id === id)).find(Boolean);
     };
     m.on('mousemove', (e) => {
       const f = hit(e);
       m.getCanvas().style.cursor = f ? 'pointer' : '';
-      if (f) tip.setLngLat(e.lngLat).setText(String(f.properties.shape === 'point' ? f.properties.iron_mine : f.properties.id)).addTo(m);
+      if (f) tip.setLngLat(e.lngLat).setText(String(f.layer.id === 'gem' ? f.properties.name : f.properties.shape === 'point' ? f.properties.iron_mine : f.properties.id)).addTo(m);
       else tip.remove();
     });
     m.on('mouseout', () => tip.remove());
-    m.on('click', (e) => select.current((hit(e)?.properties.id as string | undefined) ?? null));
+    m.on('click', (e) => {
+      const f = hit(e);
+      const id = (f?.properties.id as string | undefined) ?? null;
+      if (f?.layer.id === 'gem') act.current.onGem(id);
+      else { act.current.onGem(null); act.current.onSelect(id); }
+    });
     return () => { setMap(null); m.remove(); };
   }, []);
 
@@ -120,6 +135,20 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     map.getSource<GeoJSONSource>('mines')?.setData(shapes);
     map.getSource<GeoJSONSource>('dots')?.setData(dots);
   }, [map, data, view, review, show, filter, openId]);
+
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>('gem')?.setData(gemShown ? data.gem : EMPTY);
+  }, [map, data, gemShown]);
+
+  // "Show on map" from a card: bring the outline and the iron mine into view together.
+  useEffect(() => {
+    if (!map || !gemFit || !gemMine || !selected) return;
+    const [x0, y0, x1, y1] = bounds(data[view].features[selected.row - 2]);
+    map.fitBounds([Math.min(x0, gemMine.lon), Math.min(y0, gemMine.lat), Math.max(x1, gemMine.lon), Math.max(y1, gemMine.lat)], {
+      // The popup opens above the mine, so leave it some room at the top.
+      padding: { top: Math.min(230, map.getContainer().clientHeight * 0.4), bottom: 40, left: 40, right: sideRoom(map) }, maxZoom: 15, duration: 800,
+    });
+  }, [map, data, view, gemFit, gemMine, selected]);
 
   useEffect(() => {
     map?.fitBounds(focus.bbox, { padding: 40, duration: 700 });
@@ -133,12 +162,12 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     if (!selected) return;
     const feature = data[view].features[selected.row - 2];
     // Leave room for the card, which covers the right side on wide screens.
-    const { clientWidth: width } = map.getContainer();
-    const right = window.matchMedia('(min-width: 768px)').matches && width > 480 ? 376 : 30;
-    map.fitBounds(bounds(feature), { padding: { top: 40, bottom: 40, left: 30, right }, maxZoom: 15, duration: 800 });
+    map.fitBounds(bounds(feature), { padding: { top: 40, bottom: 40, left: 30, right: sideRoom(map) }, maxZoom: 15, duration: 800 });
+  }, [map, data, view, selected]);
 
-    const at = mineLocation(selected, data);
-    if (!at || selected.iron_tag === 'none') return;
+  useEffect(() => {
+    // The dot and popup of the GEM layer say the same thing, so the label steps aside for them.
+    if (!map || !selected || selected.shape === 'point' || selected.iron_tag === 'none' || gemShown) return;
     const el = document.createElement('div');
     el.className = 'flex flex-col items-center pointer-events-none';
     const dot = document.createElement('span');
@@ -147,9 +176,14 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     name.className = 'mt-1 max-w-[190px] rounded bg-[#101820]/85 px-1.5 py-0.5 text-center text-[11px] leading-tight text-white';
     name.textContent = `${selected.iron_mine}${selected.iron_mine_location === 'approximate' ? ` (approximate location, ${num(selected.iron_mine_km, 2)} km away)` : ''}`;
     el.append(dot, name);
-    const pin = new Marker({ element: el, anchor: 'top', offset: [0, -6] }).setLngLat(at).addTo(map);
+    const pin = new Marker({ element: el, anchor: 'top', offset: [0, -6] }).setLngLat([selected.iron_mine_lon, selected.iron_mine_lat]).addTo(map);
     return () => { pin.remove(); };
-  }, [map, data, view, selected]);
+  }, [map, selected, gemShown]);
 
-  return <div ref={host} className="absolute inset-0" />;
+  return (
+    <>
+      <div ref={host} className="absolute inset-0" />
+      {map && gemMine && <GemPopup map={map} mine={gemMine} onClose={() => onGem(null)} />}
+    </>
+  );
 }

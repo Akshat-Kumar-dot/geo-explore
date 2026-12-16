@@ -12,7 +12,6 @@ const gem = existsSync(gemDir) ? readdirSync(gemDir).filter((f) => f.endsWith('.
 const FILES: Record<string, string> = {
   maus: 'data/raw/global_mining_polygons_v2.gpkg',
   gem: gem ? join(gemDir, gem) : '',
-  jasansky: 'data/raw/open_database_mine_production.zip',
 };
 const found = Object.entries(FILES).filter(([, path]) => path && existsSync(path));
 

@@ -2,13 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Plus, Save } from 'lucide-react';
 import CardHeading from './CardHeading';
 import {
-  STATUS, STATUS_ORDER, TAG_STATUS, labelOf, siteOf, tagsOf, type Review, type SiteReview, type Tag,
+  STATUS, STATUS_ORDER, TAG_STATUS, isTyping, labelOf, siteOf, tagsOf, type Review, type SiteReview, type Tag,
 } from '../lib/reviews';
-
-const typing = () => {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || Boolean(document.querySelector('dialog[open]'));
-};
 
 /** Stays open or closed from one site to the next. */
 let guideOpen = false;
@@ -70,7 +65,7 @@ export default function ReviewPanel({ review, id, hint, editable, saving, failed
   useEffect(() => {
     if (!editable) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isTyping()) return;
       const tag = /^[1-9]$/.test(e.key) ? review.tags[Number(e.key) - 1] : undefined;
       if (tag) keys.current.toggle(tag);
       else if (e.key.toLowerCase() === 'n') keys.current.onNext?.();

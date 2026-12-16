@@ -16,9 +16,10 @@ export interface Mine {
   iron_tag: IronTag;
   iron_mine: string;
   iron_mine_km: number;
+  iron_mine_lat: number;
+  iron_mine_lon: number;
   iron_mine_location: string;
   iron_mine_status: string | null;
-  iron_mine_dataset: 'GEM' | 'Jasansky';
   iron_mine_id: string;
   checked_mineral: string | null;
   nearest_outline_km?: number | null;
@@ -27,6 +28,13 @@ export interface Mine {
   maps_link: string;
 }
 
+/** One iron mine in the GEM tracker. */
+export interface GemMine {
+  row: number; id: string; name: string; country: string; state: string | null; lat: number; lon: number;
+  location: string; status: string; capacity_ttpa: number | null; gem_page: string; source_row: number; maps_link: string;
+}
+export type GemCollection = GeoJSON.FeatureCollection<GeoJSON.Point, GemMine>;
+
 export type MineCollection = GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.Point, Mine>;
 
 export type Cell = string | number | boolean | null;
@@ -34,10 +42,9 @@ interface SourceRow { row: number; values: Record<string, Cell> }
 export interface SourceRows {
   maus: { file: string; table: string; total: number; rows: Record<string, Record<string, Cell>> };
   gem: { file: string; table: string; total: number; letters: Record<string, string>; rows: Record<string, SourceRow> };
-  jasansky: { file: string; table: string; total: number; rows: Record<string, SourceRow> };
 }
 
-export interface AppData { all: MineCollection; iron: MineCollection; sources: SourceRows }
+export interface AppData { all: MineCollection; iron: MineCollection; gem: GemCollection; sources: SourceRows }
 
 const url = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 
@@ -48,12 +55,13 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 export async function loadData(): Promise<AppData> {
-  const [all, iron, sources] = await Promise.all([
+  const [all, iron, gem, sources] = await Promise.all([
     getJson<MineCollection>('data/india_mines.geojson'),
     getJson<MineCollection>('data/iron_belt_mines.geojson'),
+    getJson<GemCollection>('data/gem_iron_mines.geojson'),
     getJson<SourceRows>('data/source_rows.json'),
   ]);
-  return { all, iron, sources };
+  return { all, iron, gem, sources };
 }
 
 export const VIEWS: Record<View, { label: string; title: string; file: string }> = {
@@ -61,7 +69,9 @@ export const VIEWS: Record<View, { label: string; title: string; file: string }>
   iron: { label: 'Iron mines', title: 'Mines in the three iron belts', file: 'iron_belt_mines' },
 };
 
-export const dataFile = (view: View, ext: 'csv' | 'geojson' | 'kml') => url(`data/${VIEWS[view].file}.${ext}`);
+type Ext = 'csv' | 'geojson' | 'kml';
+export const dataFile = (view: View, ext: Ext) => url(`data/${VIEWS[view].file}.${ext}`);
+export const gemFile = (ext: Ext) => url(`data/gem_iron_mines.${ext}`);
 
 export interface Belt { id: string; name: string; states: string; bbox: [number, number, number, number] }
 /** Same boxes as BELTS in pipeline/build_iron_inventory.py. */
@@ -110,7 +120,7 @@ export function reviewHint(m: Mine): string {
 export interface SourceInfo {
   name: string; gives: string; licence: string; page: string; pageLabel: string; local: keyof typeof __LOCAL_FILES__;
 }
-export const SOURCES: Record<'maus' | 'gem' | 'jasansky', SourceInfo> = {
+export const SOURCES: Record<'maus' | 'gem', SourceInfo> = {
   maus: {
     name: 'Maus et al. 2022, Global-scale mining polygons v2', gives: 'The mine outlines',
     licence: 'CC BY-SA 4.0', page: 'https://doi.org/10.1594/PANGAEA.942325', pageLabel: 'PANGAEA', local: 'maus',
@@ -118,10 +128,6 @@ export const SOURCES: Record<'maus' | 'gem' | 'jasansky', SourceInfo> = {
   gem: {
     name: 'Global Energy Monitor, Global Iron Ore Mines Tracker, September 2026', gives: 'Iron mine names, locations and status',
     licence: 'CC BY 4.0', page: 'https://globalenergymonitor.org/projects/global-iron-ore-mines-tracker/', pageLabel: 'GEM', local: 'gem',
-  },
-  jasansky: {
-    name: 'Jasansky et al. 2023, Open database on global coal and metal mine production', gives: 'Two iron mine locations in Goa used on this map',
-    licence: 'CC BY 4.0', page: 'https://zenodo.org/records/7369478', pageLabel: 'Zenodo', local: 'jasansky',
   },
 };
 
