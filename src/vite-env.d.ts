@@ -1,8 +1,4 @@
 /// <reference types="vite/client" />
-/// <reference types="geojson" />
 
-interface ImportMetaEnv {
-  readonly VITE_DATA_SOURCE?: 'mock' | 'api';
-  readonly VITE_API_BASE?: string;
-}
-interface ImportMeta { readonly env: ImportMetaEnv }
+/** Filled in by vite.config.ts: files in data/ that can be downloaded from the site. */
+declare const __LOCAL_FILES__: Record<'maus' | 'gem' | 'jasansky', { name: string; bytes: number } | null>;
