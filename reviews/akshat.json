@@ -8,11 +8,13 @@
     {"id":"power-plant","name":"Power plant","color":"#38bdf8","status":"not_mine","meaning":"A power station or its ash ponds, with no mine."},
     {"id":"factory","name":"Factory","color":"#2dd4bf","status":"not_mine","meaning":"A steel, cement or other plant, with no mine."},
     {"id":"not-a-mine","name":"Not a mine","color":"#ff5c7a","status":"not_mine","meaning":"Anything else that is not a mine."},
-    {"id":"cannot-tell","name":"Can't tell","color":"#f5f0e1","status":"unsure","meaning":"The image is not clear enough to decide."}
+    {"id":"cannot-tell","name":"Can't tell","color":"#f5f0e1","status":"unsure","meaning":"The image is not clear enough to decide."},
+    {"id":"stone-crusher-with-quarry","name":"stone crusher with quarry","color":"#f5e000","status":"mine","meaning":"mine where there is stone crusher with the mines"}
   ],
   "sites": {
     "IND00097": {"status":"reviewed","tags":["power-plant"],"note":"it looks like a power plan to me kpcl","updated":"2026-12-16T04:27:47.663Z"},
     "IND00292": {"status":"reviewed","tags":["factory"],"note":"looks to me like a cement factory","updated":"2026-12-16T04:06:38.193Z"},
-    "IND00796": {"status":"reviewed","tags":[],"note":"","updated":"2026-12-16T04:21:38.718Z"}
+    "IND00796": {"status":"reviewed","tags":[],"note":"","updated":"2026-12-16T04:21:38.718Z"},
+    "IND01124": {"status":"reviewed","tags":["stone-crusher-with-quarry"],"note":"[mine, stone_quarry, temp_halted, 2022-12-10, over_inclusive, high, official_ec, 2026-12-17] | Khanak Stone Mine (HSIIDC, Bhiwani, Haryana). Clear benches & haul roads in center-east and north. Boundary includes unmined western hill (Baba Mungipa Temple) and SE stone crusher cluster. Operations temporarily halted due to 2025-2026 pollution/HHRC enforcement.","updated":"2026-12-16T19:27:12.214Z"}
   }
 }

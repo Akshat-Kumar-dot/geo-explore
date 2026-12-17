@@ -96,6 +96,9 @@ export const ALL_COLOR = '#ffc94d';
 /** List order: largest outline first, mines without an outline last. */
 export const sortMines = (c: MineCollection) => c.features.map((f) => f.properties).sort((a, b) => (b.area_ha ?? -1) - (a.area_ha ?? -1));
 
+/** Google Earth on the web, with a pin at the place and the camera 3 km above it. */
+export const earthLink = (lat: number, lon: number) => `https://earth.google.com/web/search/${lat},${lon}/@${lat},${lon},0a,3000d,35y,0h,0t,0r`;
+
 export const num = (v: number, digits = 1) => v.toLocaleString('en-IN', { maximumFractionDigits: digits });
 
 /** What the location match says, in words. GEM marks some mine locations as approximate. */

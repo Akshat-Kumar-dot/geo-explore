@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, ExternalLink } from 'lucide-react';
 import Modal from './Modal';
+import { downloadOutlines, type Outline } from '../lib/outlines';
 import { downloadReview, everySite, siteOf, type Review } from '../lib/reviews';
 import { SOURCES, VIEWS, dataFile, gemFile, localFile, num, type AppData, type View } from '../lib/data';
 
@@ -10,9 +11,12 @@ const FORMATS = [
   { ext: 'kml', label: 'KML' },
 ] as const;
 
-export default function DownloadDialog({ data, reviews, onClose }: { data: AppData; reviews: Review[]; onClose: () => void }) {
+export default function DownloadDialog({ data, reviews, outlinesOf, onClose }: {
+  data: AppData; reviews: Review[]; outlinesOf: (slug: string) => Outline[]; onClose: () => void;
+}) {
   const [everything, setEverything] = useState(false);
   const sites = everySite(data.all, data.iron);
+  const drawn = reviews.map((r) => ({ review: r, outlines: outlinesOf(r.slug) })).filter((d) => d.outlines.length > 0);
   return (
     <Modal title="Download data" onClose={onClose}>
       <h3 className="text-[14px] font-semibold">Reviewed data, for training</h3>
@@ -49,6 +53,28 @@ export default function DownloadDialog({ data, reviews, onClose }: { data: AppDa
           </label>
         </>
       ) : <p className="mt-2 text-[13px]">There are no reviews yet.</p>}
+
+      <h3 className="mt-6 text-[14px] font-semibold">Drawn outlines</h3>
+      <p className="mt-1 text-[13px] text-muted">
+        The outlines drawn here, with their tags and the Sentinel-2 image each one matches. Train on that same image.
+      </p>
+      {drawn.length > 0 ? (
+        <ul className="mt-3 divide-y divide-line border-y border-line">
+          {drawn.map(({ review: r, outlines }) => (
+            <li key={r.slug} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+              <div className="min-w-0">
+                <div className="text-[14px]">{r.name}</div>
+                <div className="text-[12.5px] text-muted num">{num(outlines.length)} {outlines.length === 1 ? 'outline' : 'outlines'}, {num(outlines.filter((o) => o.properties.sentinel_id).length)} checked on Sentinel-2</div>
+              </div>
+              <div className="flex gap-2">
+                {FORMATS.map((f) => (
+                  <button key={f.ext} onClick={() => downloadOutlines(r, outlines, sites, f.ext)} aria-label={`${r.name}'s outlines, ${f.label}`} className="btn"><Download size={14} />{f.label}</button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mt-2 text-[13px]">Nobody has drawn an outline yet.</p>}
 
       <h3 className="mt-6 text-[14px] font-semibold">Original map data</h3>
       <p className="mt-1 text-[13px] text-muted">

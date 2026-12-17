@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ChevronRight, ExternalLink, MapPin, X } from 'lucide-react';
 import {
-  TAGS, VIEWS, beltName, ironEvidence, num, type AppData, type Mine, type View,
+  TAGS, VIEWS, beltName, earthLink, ironEvidence, num, type AppData, type Mine, type View,
 } from '../lib/data';
 import CardHeading from './CardHeading';
 import { Coordinates } from './GemPopup';
@@ -67,6 +67,7 @@ export default function MineCard({ mine, data, view, review, onSource, onShowMin
         <Fact label={point ? 'Coordinates' : 'Outline centre'}><Coordinates lat={mine.lat} lon={mine.lon} /></Fact>
         <div className="mt-2 flex flex-wrap gap-2">
           <a className="btn" href={mine.maps_link} target="_blank" rel="noreferrer"><ExternalLink size={14} />Google Maps</a>
+          <a className="btn" href={earthLink(mine.lat, mine.lon)} target="_blank" rel="noreferrer"><ExternalLink size={14} />Google Earth</a>
           {point && wiki && <a className="btn" href={String(wiki)} target="_blank" rel="noreferrer"><ExternalLink size={14} />GEM page</a>}
         </div>
       </dl>

@@ -1,26 +1,32 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AttributionControl, FullscreenControl, Map as MLMap, Marker, NavigationControl, Popup, ScaleControl,
   type ExpressionSpecification, type GeoJSONSource, type MapMouseEvent,
 } from 'maplibre-gl';
+import Background from './Background';
 import GemPopup from './GemPopup';
+import OutlineEditor from './OutlineEditor';
 import { ALL_COLOR, INDIA, TAGS, num, type AppData, type GemMine, type Mine, type MineCollection, type View } from '../lib/data';
-import { passes, siteColor, type Filter, type Review, type Show } from '../lib/reviews';
+import { useImagery, type Place } from '../lib/imagery';
+import { OUTLINE_COLOR, middle, type EditStart, type Outline, type OutlineDraft } from '../lib/outlines';
+import { STATUS, passes, siteColor, siteOf, type Filter, type Review, type Show } from '../lib/reviews';
 
 /** Outlines are smaller than a pixel when zoomed out, so dots stand in for them until here. */
 const DOT_MAX_ZOOM = 10.5;
 /** Topmost first: an iron mine's dot can be clicked even where it lies on an outline. */
-const CLICKABLE = ['points', 'gem', 'dots', 'fill'];
+const CLICKABLE = ['points', 'gem', 'drawn-fill', 'dots', 'fill'];
+/** From here in, the middle of the screen says which place the images should show. */
+const PLACE_ZOOM = 11;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const COLOR: ExpressionSpecification = ['get', 'color'];
 
 /** What the map draws: the sites the filter lets through (and the open one), each with its colour. */
-function drawn(mines: MineCollection, view: View, review: Review | null, show: Show, filter: Filter, openId: string | null) {
+function drawn(mines: MineCollection, view: View, review: Review | null, show: Show, filter: Filter, openId: string | null, byStatus: boolean) {
   const shown = review ? mines.features.filter((f) => f.properties.id === openId || passes(review, filter, f.properties)) : mines.features;
   const props = shown.map(({ properties: p }) => ({
     id: p.id, shape: p.shape, iron_mine: p.iron_mine,
-    color: review && show === 'tags' ? siteColor(review, p.id)
+    color: review && byStatus ? STATUS[siteOf(review, p.id).status].color : review && show === 'tags' ? siteColor(review, p.id)
       : !review && p.shape === 'outline' && view === 'all' ? ALL_COLOR : TAGS[p.iron_tag].color,
   }));
   const make = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
@@ -43,16 +49,34 @@ const sideRoom = (map: MLMap) => (window.matchMedia('(min-width: 768px)').matche
 
 export interface Focus { bbox: [number, number, number, number] }
 
-export default function MineMap({ data, view, review, show, filter, selected, focus, gemShown, gemMine, gemFit, onSelect, onGem }: {
-  data: AppData; view: View; review: Review | null; show: Show; filter: Filter;
+export default function MineMap({ data, view, review, show, byStatus, filter, selected, focus, gemShown, gemMine, gemFit, outlines, outline, editing, onSelect, onGem, onOutline, onSaveOutline, onEndEdit }: {
+  data: AppData; view: View; review: Review | null; show: Show; byStatus: boolean; filter: Filter;
   selected: Mine | null; focus: Focus; gemShown: boolean; gemMine: GemMine | null; gemFit: boolean;
-  onSelect: (id: string | null) => void; onGem: (id: string | null) => void;
+  /** The open reviewer's own outlines, the one whose card is open, and the one being drawn. */
+  outlines: Outline[]; outline: Outline | null; editing: EditStart | null;
+  onSelect: (id: string | null) => void; onGem: (id: string | null) => void; onOutline: (id: string) => void;
+  onSaveOutline: (draft: OutlineDraft) => Promise<void>; onEndEdit: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MLMap | null>(null);
-  const act = useRef({ onSelect, onGem });
-  useEffect(() => { act.current = { onSelect, onGem }; }, [onSelect, onGem]);
+  const act = useRef({ onSelect, onGem, onOutline, busy: editing !== null });
+  useEffect(() => { act.current = { onSelect, onGem, onOutline, busy: editing !== null }; }, [onSelect, onGem, onOutline, editing]);
   const openId = selected?.id ?? null;
+
+  const [centre, setCentre] = useState<Place | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const moved = () => {
+      const c = map.getCenter();
+      // A coarse step, so that small moves do not look the images up again.
+      setCentre(map.getZoom() < PLACE_ZOOM ? null : { lon: Math.round(c.lng * 20) / 20, lat: Math.round(c.lat * 20) / 20 });
+    };
+    moved();
+    map.on('moveend', moved);
+    return () => { map.off('moveend', moved); };
+  }, [map]);
+  const place = useMemo(() => (selected ? { lon: selected.lon, lat: selected.lat } : outline ? middle(outline.geometry.coordinates[0]) : centre), [selected, outline, centre]);
+  const imagery = useImagery(map, place, editing !== null);
 
   useEffect(() => {
     if (!host.current) return;
@@ -64,7 +88,7 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
           imagery: {
             type: 'raster', tileSize: 256, maxzoom: 17,
             tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-            attribution: '© Esri, Maxar, Earthstar Geographics | Maus et al. 2022 | GEM',
+            attribution: '© Esri, Maxar, Earthstar Geographics | Contains modified Copernicus Sentinel data | Maus et al. 2022 | GEM',
           },
         },
         layers: [{ id: 'imagery', type: 'raster', source: 'imagery' }],
@@ -82,11 +106,15 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
       m.addSource('mines', { type: 'geojson', data: EMPTY });
       m.addSource('dots', { type: 'geojson', data: EMPTY });
       m.addSource('gem', { type: 'geojson', data: EMPTY });
+      m.addSource('drawn', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'fill', type: 'fill', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': COLOR, 'fill-opacity': 0.16 } });
       // A dark casing keeps the outline visible on pale, bare ground.
       m.addLayer({ id: 'casing', type: 'line', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4 } });
       m.addLayer({ id: 'line', type: 'line', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': COLOR, 'line-width': 2 } });
       m.addLayer({ id: 'selected', type: 'line', source: 'mines', filter: ['==', ['get', 'id'], ''], paint: { 'line-color': '#ffffff', 'line-width': 3.5 } });
+      m.addLayer({ id: 'drawn-fill', type: 'fill', source: 'drawn', paint: { 'fill-color': OUTLINE_COLOR, 'fill-opacity': 0.01 } });
+      m.addLayer({ id: 'drawn-casing', type: 'line', source: 'drawn', paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4.5 } });
+      m.addLayer({ id: 'drawn-line', type: 'line', source: 'drawn', paint: { 'line-color': OUTLINE_COLOR, 'line-width': 2.5 } });
       m.addLayer({
         id: 'dots', type: 'circle', source: 'dots', maxzoom: DOT_MAX_ZOOM,
         paint: { 'circle-color': COLOR, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.6, 10, 5.5], 'circle-stroke-color': '#101820', 'circle-stroke-width': 1 },
@@ -114,6 +142,7 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
       return layers.map((id) => found.find((f) => f.layer.id === id)).find(Boolean);
     };
     m.on('mousemove', (e) => {
+      if (act.current.busy) { tip.remove(); return; }
       const f = hit(e);
       m.getCanvas().style.cursor = f ? 'pointer' : '';
       if (f) tip.setLngLat(e.lngLat).setText(String(f.layer.id === 'gem' ? f.properties.name : f.properties.shape === 'point' ? f.properties.iron_mine : f.properties.id)).addTo(m);
@@ -121,9 +150,12 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
     });
     m.on('mouseout', () => tip.remove());
     m.on('click', (e) => {
+      // While an outline is being drawn, every click belongs to the drawing tool.
+      if (act.current.busy) return;
       const f = hit(e);
       const id = (f?.properties.id as string | undefined) ?? null;
       if (f?.layer.id === 'gem') act.current.onGem(id);
+      else if (f?.layer.id === 'drawn-fill') act.current.onOutline(id!);
       else { act.current.onGem(null); act.current.onSelect(id); }
     });
     return () => { setMap(null); m.remove(); };
@@ -131,14 +163,27 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
 
   useEffect(() => {
     if (!map) return;
-    const { shapes, dots } = drawn(data[view], view, review, show, filter, openId);
+    const { shapes, dots } = drawn(data[view], view, review, show, filter, openId, byStatus);
     map.getSource<GeoJSONSource>('mines')?.setData(shapes);
     map.getSource<GeoJSONSource>('dots')?.setData(dots);
-  }, [map, data, view, review, show, filter, openId]);
+  }, [map, data, view, review, show, filter, openId, byStatus]);
 
   useEffect(() => {
     map?.getSource<GeoJSONSource>('gem')?.setData(gemShown ? data.gem : EMPTY);
   }, [map, data, gemShown]);
+
+  const editedId = editing?.id ?? null;
+  useEffect(() => {
+    map?.getSource<GeoJSONSource>('drawn')?.setData({ type: 'FeatureCollection', features: outlines.filter((o) => o.properties.id !== editedId) });
+  }, [map, outlines, editedId]);
+
+  // While drawing, the original outline stays as a thin line to compare with.
+  useEffect(() => {
+    if (!map) return;
+    map.setPaintProperty('selected', 'line-width', editing ? 1.2 : 3.5);
+    map.setPaintProperty('selected', 'line-dasharray', editing ? [4, 3] : undefined);
+    for (const id of ['casing', 'line']) map.setPaintProperty(id, 'line-opacity', editing ? 0.25 : id === 'casing' ? 0.6 : 1);
+  }, [map, editing]);
 
   // "Show on map" from a card: bring the outline and the iron mine into view together.
   useEffect(() => {
@@ -151,7 +196,15 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
   }, [map, data, view, gemFit, gemMine, selected]);
 
   useEffect(() => {
-    map?.fitBounds(focus.bbox, { padding: 40, duration: 700 });
+    if (!map) return;
+    if (!act.current.busy) { map.fitBounds(focus.bbox, { padding: 40, maxZoom: 16, duration: 700 }); return; }
+    // Opening the drawing tool makes the map bigger on narrow screens, so measure it again first. The tool covers the top.
+    const t = setTimeout(() => {
+      map.resize();
+      const small = map.getContainer().clientWidth < 640;
+      map.fitBounds(focus.bbox, { padding: { top: small ? 250 : 150, bottom: 110, left: 30, right: 60 }, maxZoom: 16, duration: 700 });
+    }, 0);
+    return () => clearTimeout(t);
   }, [map, focus]);
 
   useEffect(() => {
@@ -183,7 +236,9 @@ export default function MineMap({ data, view, review, show, filter, selected, fo
   return (
     <>
       <div ref={host} className="absolute inset-0" />
-      {map && gemMine && <GemPopup map={map} mine={gemMine} onClose={() => onGem(null)} />}
+      {map && <Background imagery={imagery} />}
+      {map && editing && <OutlineEditor key={editing.id ?? editing.title} map={map} start={editing} imagery={imagery} onSave={onSaveOutline} onClose={onEndEdit} />}
+      {map && gemMine && !editing && <GemPopup map={map} mine={gemMine} onClose={() => onGem(null)} />}
     </>
   );
 }

@@ -105,9 +105,56 @@ Keep these as mines. The outline could be trimmed to leave out the plant.
 
 This check only finds sites with a power plant marked on the map, so there are probably more wrong outlines.
 
+## How other papers link points to outlines and check them
+
+Matching a list of mine points to outlines is normal practice. Every paper below treats the match as a guess that needs checking.
+
+| Paper | How they matched | How they checked | What they found |
+| --- | --- | --- | --- |
+| [Maus 2026](https://doi.org/10.1016/j.jclepro.2025.147437), *Journal of Cleaner Production* | Grouped outlines with nearby mine points, using three lists including GEM's coal tracker | Compared with 295 mines that experts had mapped separately | Minerals matched fully for 40.3% of outlines, partly for 53.9%, not at all for 5.8%. 26.8% of mine land got no mineral |
+| [Yadav et al. 2026](https://doi.org/10.31223/X5JJ99), preprint | GEM coal mines matched to outlines within 5 km | Looked at all 444 test outlines by hand | Only 50.7% were correct, and only 21.8% showed active mining |
+| [Pellan et al. 2025](https://doi.org/10.1038/s41597-025-06106-1), *Scientific Data* | Mines in Canada: the outline containing the point, or else the nearest within 10 km. Also used GEM's iron ore tracker | Matches between mine lists were checked by hand | No accuracy figure given for the outline matches |
+| [Maus et al. 2020](https://doi.org/10.1038/s41597-020-00624-w), *Scientific Data* | Searched within 10 km of each mine point | 1,000 random points, checked by other people | Mine coordinates can be 1 to 3 km away from the real mine |
+
+[Olofsson et al. 2014](https://doi.org/10.1016/j.rse.2014.02.015) is the standard paper to follow and cite for checking the accuracy of a map.
+
+### How far GEM can be trusted
+
+GEM's [iron ore tracker](https://globalenergymonitor.org/projects/global-iron-ore-mines-tracker) says it only lists mines that mainly produce iron ore. For India it starts from Indian Bureau of Mines data, and "exact" locations of existing mines were found by eye on satellite maps. It still has errors: row 121 is a coal mine in Bangladesh. Use this order of trust for an Indian GEM mine:
+
+| Evidence in GEM | Mines in India | Trust |
+| --- | ---: | --- |
+| Iron ore production recorded in 2022 to 2025 | 169 | Strong |
+| Only a design capacity or reserves | 74 | Medium |
+| No iron figure | 9 | Weak |
+
+### What to report in the paper
+
+1. The matching rule: inside the outline, within 1 km, or within 2 km.
+2. How many outlines two people labelled separately, and their Cohen's kappa.
+3. A table of what the hand check found, such as iron mine, other mine, not a mine and can't tell.
+4. How many iron labels an independent source agrees with, such as a government lease.
+
 ## What others have already published
 
-No published dataset was found that is checked by hand, covers India and gives the mineral for each outline.
+**No open set of hand-checked iron mine outlines was found for India** (searched on 16 December 2026). It has been done for another country, and by computer worldwide, so do not claim to be the first anywhere. These three come closest:
+
+- [Australia Mining Footprint Dataset](https://doi.org/10.5281/zenodo.24332005), November 2026: 2,834 outlines drawn by hand, with the minerals of each site. It is the same idea as this project, for Australia. Victor Maus is one of its authors.
+- [Maus 2026](https://doi.org/10.1016/j.jclepro.2025.147437): minerals linked to outlines worldwide by computer. The combined dataset was not released because the licences of its sources conflict. Its supplementary files have not been opened yet.
+- [MINEVOL](https://doi.org/10.5281/zenodo.23897997), November 2026: a mineral for the Maus outlines, partly from OpenStreetMap. Its files could not be listed, so the method has not been checked.
+
+### The closest work in India: Mehta et al. 2024
+
+[Mehta et al. 2024](https://doi.org/10.1145/3624774) (IIT Delhi) trained a model to draw mine areas in India. It does not tell minerals apart, and the paper does not say that the outlines or code are public.
+
+- **Labels:** 781 Indian outlines from the first Maus dataset, grouped into 170 mining areas. They looked at each area in Google Earth and removed 5 that were only vegetation.
+- **Images and model:** Sentinel-2 at 10 m, 12 bands, 165 tiles of 1024 × 1024 pixels, and a U-Net.
+- **Score on their test tiles:** IoU 0.504, precision 0.692, recall 0.764. A random forest got IoU 0.217.
+- **Score on 10 other mines they outlined by hand:** IoU from 0.492 to 0.743, average 0.56. Six are iron mines, from all three belts in this project, with an average of 0.57.
+- **Adding mineral and vegetation indices did not help:** IoU 0.430 with them and 0.449 without.
+- **Weak points:** the test tiles were not from a separate region, and each result is from a single run, as far as the paper says.
+
+A safe sentence for the paper: *"To our knowledge, this is the first open, hand-verified set of iron ore mine outlines for India."*
 
 | Dataset | What it is | What is missing | Licence |
 | --- | --- | --- | --- |

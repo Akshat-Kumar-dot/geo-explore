@@ -1,16 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import {
   ReviewError, STARTER_TAGS, cleanSite, cleanTags, formatReview, parseReview, slugify, type Review,
 } from '../src/lib/reviewFile.ts';
+import { pathOf, readChange, serve } from './http.ts';
 
 /* Saves reviews from the website to reviews/<name>.json. This runs only in `npm run dev`, on your
    own computer. A production build gets a read-only copy of every review instead. */
 
 const DIR = 'reviews';
-const MAX_BODY = 500_000;
 const fileOf = (slug: string) => join(DIR, `${slug}.json`);
 
 function readOne(slug: string): Review {
@@ -41,25 +41,11 @@ function readAll(): { reviews: Review[]; problems: string[] } {
   return { reviews, problems };
 }
 
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
-  let raw = '';
-  for await (const chunk of req) {
-    raw += String(chunk);
-    if (raw.length > MAX_BODY) throw new ReviewError('That is too much to save at once.');
-  }
-  return JSON.parse(raw || '{}') as Record<string, unknown>;
-}
-
 async function handle(req: IncomingMessage): Promise<unknown> {
-  const [slug, part, id] = (req.url ?? '/').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
+  const [slug, part, id] = pathOf(req);
   if (req.method === 'GET' && !slug) return readAll();
 
-  // Only this website may write: a page on another site can't send JSON here with a matching origin.
-  const { origin, host } = req.headers;
-  if (!origin || new URL(origin).host !== host || !req.headers['content-type']?.startsWith('application/json')) {
-    throw new ReviewError('Reviews can only be changed from the GeoExplore page.');
-  }
-  const data = await body(req);
+  const data = await readChange(req);
   const now = new Date().toISOString();
 
   if (req.method === 'POST' && !slug) {
@@ -91,18 +77,7 @@ export function reviewsApi(): Plugin {
   return {
     name: 'geoexplore-reviews',
     configResolved(config) { outDir = resolve(config.root, config.build.outDir); },
-    configureServer(server) {
-      server.middlewares.use('/api/reviews', (req: IncomingMessage, res: ServerResponse) => {
-        const send = (code: number, value: unknown) => {
-          res.statusCode = code;
-          res.setHeader('Content-Type', 'application/json');
-          res.setHeader('Cache-Control', 'no-store');
-          res.end(JSON.stringify(value));
-        };
-        handle(req).then((v) => send(200, v), (e: unknown) =>
-          send(e instanceof ReviewError ? 400 : 500, { error: e instanceof Error ? e.message : String(e) }));
-      });
-    },
+    configureServer(server) { serve(server, '/api/reviews', handle); },
     closeBundle() { writeFileSync(join(outDir, 'reviews.json'), JSON.stringify(readAll()), 'utf8'); },
   };
 }

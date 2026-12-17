@@ -21,7 +21,7 @@ brings both into view. The **Source** part of the card opens:
 2. **How we got it:** the steps from that row to this record.
 3. **Current data file:** the row in the CSV that the map uses.
 
-**Download data** has each person's reviewed data, the current map files (CSV, GeoJSON, KML) and the original source files.
+**Download data** has each person's reviewed data, their drawn outlines, the current map files (CSV, GeoJSON, KML) and the original source files.
 
 ## Reviewing sites
 
@@ -49,13 +49,34 @@ mine inside. Tagging works in both. The card also says what the original data su
 
 If a site has both a "Mine" and a "Not a mine" tag, its label is `conflict`. Fix those before training.
 
+### Drawing outlines
+
+The original outlines are rough and were drawn from images of about 2019, so you can draw better ones. The original
+outlines are never changed. Yours are saved separately, in `outlines/<your name>.geojson`.
+
+1. Open a mine in your review. **Edit a copy** starts from the original outline and **Draw new** from an empty map.
+   For a mine that is not in the list, close the card and use **Draw a new mine**.
+2. Click along the edge of the mine, then click the first corner again (or press `Enter`) to close the outline.
+3. Drag a white corner to move it, drag a blue dot to add one, and right-click a corner to remove it.
+   `Ctrl+Z` undoes and `Ctrl+Y` redoes.
+4. Press **Check on Sentinel-2**. If the mine looks bigger or smaller there, change the outline to match, then save.
+
+The switch at the bottom of the map changes the background. **Photo** is Esri's sharp photo, with the day it was taken.
+**Sentinel-2** is the kind of image the model learns from, and you can choose its date.
+
+**Train on the image the outline was checked on.** Its id and date are saved with every outline (`sentinel_id` and
+`sentinel_date`). Mines grow, so an outline from one year does not fit an image from another.
+
+Zoom in while drawing. A corner can only be placed as exactly as one screen pixel, and the tool warns you when that is
+more than 5 m. Outlines whose sides cross, or that fall outside India, can't be saved.
+
 ### Sharing your work
 
 Every change is saved straight away in `reviews/<your name>.json`. **Save** does the same on demand and shows when the site was last saved. The original data is never touched. To send your work
 to the others, and get theirs:
 
 ```
-git add reviews
+git add reviews outlines
 git commit -m "Update my review"
 git pull
 git push
@@ -104,6 +125,11 @@ their size. Without them the map still works, and the download list links to the
 | [Global Energy Monitor, Global Iron Ore Mines Tracker, September 2026 (V1)](https://globalenergymonitor.org/projects/global-iron-ore-mines-tracker/) | Iron mine names, locations, status | CC BY 4.0 | `data/raw/gem/*.xlsx` |
 | [Jasansky et al. 2023, Open database on global coal and metal mine production](https://zenodo.org/records/7369478) | Read by `build_iron_inventory.py`; not shown on the map | CC BY 4.0 | `data/raw/open_database_mine_production.zip`, unzipped to `data/raw/mine_production/` |
 | Extra iron mine points (optional) | Mines GEM does not list | | `data/raw/iron_points_extra.csv` with `name,lat,lon,source[,precision]` |
+
+Two free services are used live, without a key: [Earth Search](https://earth-search.aws.element84.com/v1) for Sentinel-2
+("Contains modified Copernicus Sentinel data") and Esri World Imagery for the photos and their dates. Check Esri's terms
+before publishing outlines that were traced from its photos. Outlines are drawn with
+[Terra Draw](https://github.com/JamesLMilner/terra-draw) (MIT).
 
 ## Rebuilding the data
 

@@ -40,7 +40,7 @@ export default function GemPopup({ map, mine, onClose }: { map: MLMap; mine: Gem
         <h3 className="text-[14px] font-semibold leading-snug">{mine.name}</h3>
         <button onClick={onClose} aria-label="Close iron mine" className="p-1 -mr-1 -mt-0.5 rounded text-muted hover:text-ink"><X size={15} /></button>
       </div>
-      <p className="text-muted">GEM iron mine · {mine.status}</p>
+      <p className="text-muted">Listed in GEM’s iron ore tracker · {mine.status}</p>
       <p className="mt-1.5"><Coordinates lat={mine.lat} lon={mine.lon} /></p>
       <p className="text-muted">{mine.location === 'exact' ? 'Exact location' : 'Approximate location, so the mine may be some km away'}</p>
       <p className="mt-1.5">{[mine.state, mine.country].filter(Boolean).join(', ')}</p>

@@ -2,6 +2,7 @@ import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, sta
 import { basename, join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { outlinesApi } from './dev/outlinesApi.ts';
 import { reviewsApi } from './dev/reviewsApi.ts';
 
 /* The original datasets live in data/raw, which git ignores because of its size. Only the
@@ -41,7 +42,7 @@ function localFiles(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), localFiles(), reviewsApi()],
+  plugins: [react(), localFiles(), reviewsApi(), outlinesApi()],
   define: {
     __LOCAL_FILES__: JSON.stringify(Object.fromEntries(Object.keys(FILES).map((key) => {
       const path = found.find(([k]) => k === key)?.[1];

@@ -11,7 +11,9 @@ let guideOpen = false;
 /** The review part of a site's card. Keyed by site, so a half-typed note always belongs to the right one. */
 export default function ReviewPanel({ review, id, hint, editable, saving, failed, onChange, onRetry, onNewTag, onNext }: {
   review: Review; id: string; hint: string; editable: boolean; saving: boolean; failed: boolean;
-  onChange: (change: Partial<SiteReview>) => void; onRetry: () => void; onNewTag: () => void; onNext: (() => void) | null;
+  onChange: (change: Partial<SiteReview>) => void; onRetry: () => void; onNewTag: () => void;
+  /** Null when every site is reviewed. Left out for a site that is not part of the list. */
+  onNext?: (() => void) | null;
 }) {
   const site = siteOf(review, id);
   const chosen = tagsOf(review, id);
@@ -106,7 +108,7 @@ export default function ReviewPanel({ review, id, hint, editable, saving, failed
           ))}
         </div>
 
-        <p className="mt-1.5 text-[12px] text-muted">{STATUS[site.status].meaning}</p>
+        <p className="mt-1.5 text-[12px] text-muted">{onNext === undefined ? 'The tags go into the download of your drawn outlines.' : STATUS[site.status].meaning}</p>
 
         <p className="mt-3.5"><b className="font-semibold">Tags</b> <span className="text-muted">What is this place?</span></p>
         <p className="mt-1 text-[12px] text-muted">Hint: {hint}</p>
@@ -168,9 +170,11 @@ export default function ReviewPanel({ review, id, hint, editable, saving, failed
           </button>
           <span role="status" className="text-[12px] text-muted">{saveText}</span>
         </div>
-        <button onClick={() => onNext?.()} disabled={!onNext} className="btn mt-2 w-full disabled:opacity-60 disabled:pointer-events-none">
-          {onNext ? <>Next not reviewed<ArrowRight size={15} /></> : 'Every site here is reviewed'}
-        </button>
+        {onNext !== undefined && (
+          <button onClick={() => onNext?.()} disabled={!onNext} className="btn mt-2 w-full disabled:opacity-60 disabled:pointer-events-none">
+            {onNext ? <>Next not reviewed<ArrowRight size={15} /></> : 'Every site here is reviewed'}
+          </button>
+        )}
         <p className="mt-1.5 text-[11.5px] text-muted text-center">Keys: 1–9 for tags, N for next, O to switch the map</p>
       </div>
     </section>

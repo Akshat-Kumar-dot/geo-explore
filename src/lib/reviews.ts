@@ -48,8 +48,8 @@ export const passes = (r: Review, f: Filter, m: Mine) => {
     && (!f.iron.length || f.iron.includes(m.iron_tag));
 };
 
-/** True while a key press belongs to a text box or a dialog, so shortcuts must leave it alone. */
-export const isTyping = () => Boolean(document.activeElement?.matches('textarea, select, input:not([type=checkbox])') || document.querySelector('dialog[open]'));
+/** True while a key press belongs to a text box, a dialog or the drawing tool, so shortcuts must leave it alone. */
+export const isTyping = () => Boolean(document.activeElement?.matches('textarea, select, input:not([type=checkbox])') || document.querySelector('dialog[open], [data-drawing]'));
 
 /* ------------------------------ loading and saving ------------------------------ */
 
@@ -59,7 +59,7 @@ const ME = 'geoexplore-reviewer';
 /** The dev server did not answer, so the change is still good and can be sent again. */
 class NotRunning extends Error {}
 
-async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
@@ -190,17 +190,24 @@ const cell = (v: string | number | null) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+/** A table Excel reads correctly: the byte-order mark keeps accented names intact. */
+export function csv<K extends string>(columns: readonly K[], rows: Record<K, string | number | null>[]): string {
+  return `\uFEFF${[columns.join(','), ...rows.map((row) => columns.map((c) => cell(row[c])).join(','))].join('\r\n')}\r\n`;
+}
+
+const TYPES = { csv: 'text/csv;charset=utf-8', geojson: 'application/geo+json', kml: 'application/vnd.google-earth.kml+xml' };
+export function saveFile(name: string, kind: keyof typeof TYPES, body: string) {
+  const url = URL.createObjectURL(new Blob([body], { type: TYPES[kind] }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${name}_${new Date().toLocaleDateString('en-CA')}.${kind}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function downloadReview(r: Review, sites: MineCollection['features'], kind: 'csv' | 'geojson', onlyReviewed: boolean) {
   const picked = sites.filter((f) => !onlyReviewed || siteOf(r, f.properties.id).status === 'reviewed');
   const rows = picked.map((f) => exportRow(r, f.properties));
-  const body = kind === 'csv'
-    // The byte-order mark makes Excel read accented names correctly.
-    ? `\uFEFF${[COLUMNS.join(','), ...rows.map((row) => COLUMNS.map((c) => cell(row[c])).join(','))].join('\r\n')}\r\n`
-    : JSON.stringify({ type: 'FeatureCollection', features: picked.map((f, i) => ({ type: 'Feature', properties: rows[i], geometry: f.geometry })) });
-  const url = URL.createObjectURL(new Blob([body], { type: kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/geo+json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${r.slug}_${onlyReviewed ? 'reviewed' : 'all_sites'}_${new Date().toLocaleDateString('en-CA')}.${kind}`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveFile(`${r.slug}_${onlyReviewed ? 'reviewed' : 'all_sites'}`, kind, kind === 'csv' ? csv(COLUMNS, rows)
+    : JSON.stringify({ type: 'FeatureCollection', features: picked.map((f, i) => ({ type: 'Feature', properties: rows[i], geometry: f.geometry })) }));
 }

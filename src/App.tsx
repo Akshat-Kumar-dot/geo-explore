@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Moon, Plus, Sun } from 'lucide-react';
+import { Download, Moon, PenTool, Plus, Sun } from 'lucide-react';
 import Brand from './components/Brand';
 import DownloadDialog from './components/DownloadDialog';
 import MineCard from './components/MineCard';
 import MineMap, { type Focus } from './components/MineMap';
+import OutlineCard from './components/OutlineCard';
+import OutlineSection from './components/OutlineSection';
 import NewReviewDialog from './components/NewReviewDialog';
 import ReviewFilters from './components/ReviewFilters';
 import ReviewPanel from './components/ReviewPanel';
@@ -11,7 +13,8 @@ import Sidebar from './components/Sidebar';
 import SourceDialog, { type SourceTab } from './components/SourceDialog';
 import TagDialog from './components/TagDialog';
 import { BELTS, INDIA, VIEWS, loadData, num, reviewHint, sortMines, type AppData, type View } from './lib/data';
-import { CAN_SAVE, NO_FILTER, isTyping, passes, siteOf, useReviews, type Filter, type Show } from './lib/reviews';
+import { useOutlines, type EditStart, type Outline, type OutlineDraft, type Ring } from './lib/outlines';
+import { CAN_SAVE, NO_FILTER, STATUS, STATUS_ORDER, isTyping, passes, siteOf, useReviews, type Filter, type Show } from './lib/reviews';
 
 /** ?view=iron&review=akshat&id=IND00205 reopens the same mine in the same review. */
 const params = new URLSearchParams(window.location.search);
@@ -36,16 +39,22 @@ export default function App() {
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [show, setShow] = useState<Show>('tags');
   const [gemShown, setGemShown] = useState(false);
+  /** Colours every site by whether it has been reviewed. */
+  const [byStatus, setByStatus] = useState(false);
   /** The GEM mine whose popup is open; `fit` also brings the open outline into view with it. */
   const [gemOpen, setGemOpen] = useState<{ id: string; fit: boolean } | null>(null);
   const work = useReviews();
+  const drawing = useOutlines();
+  /** The open card of a mine that a reviewer added, and the outline being drawn. */
+  const [outlineId, setOutlineId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EditStart | null>(null);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
 
   useEffect(() => {
     loadData().then(setData, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
 
-  const select = useCallback((id: string | null) => { setSelectedId(id); setSourceTab(null); setGemOpen(null); }, []);
+  const select = useCallback((id: string | null) => { setSelectedId(id); setSourceTab(null); setGemOpen(null); setOutlineId(null); }, []);
   const openGem = useCallback((id: string | null) => setGemOpen(id ? { id, fit: false } : null), []);
   const gemMine = data?.gem.features.find((f) => f.properties.id === gemOpen?.id)?.properties ?? null;
   const mine = data?.[view].features.find((f) => f.properties.id === selectedId)?.properties ?? null;
@@ -53,6 +62,35 @@ export default function App() {
   /** The open review, or null for the original data. Only its owner can change it. */
   const review = work.reviews.find((r) => r.slug === reviewSlug) ?? null;
   const editable = CAN_SAVE && review !== null && review.slug === work.me;
+  const myOutlines = useMemo(() => (review && show === 'tags' ? drawing.of(review.slug) : []), [review, show, drawing]);
+  const outline = !mine && outlineId ? myOutlines.find((o) => o.properties.id === outlineId) ?? null : null;
+  /** A click on a drawn outline opens the site it belongs to, or its own card if the mine is new. */
+  const openOutline = useCallback((id: string) => {
+    const site = myOutlines.find((o) => o.properties.id === id)?.properties.mine_id ?? null;
+    if (site && data?.[view].features.some((f) => f.properties.id === site)) { select(site); return; }
+    select(null); setOutlineId(id);
+  }, [myOutlines, data, view, select]);
+  const original = data?.[view].features.find((f) => f.properties.id === selectedId)?.geometry;
+  const zoomTo = useCallback((ring: Ring) => {
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    setFocus({ bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+  }, []);
+  const open = (start: EditStart) => { if (start.ring) zoomTo(start.ring); setEditing(start); };
+  const edit = (o: Outline) => open({ title: `Editing ${o.properties.id}`, mine_id: o.properties.mine_id, made: o.properties.made, ring: o.geometry.coordinates[0], id: o.properties.id });
+  const saveOutline = useCallback(async (draft: OutlineDraft) => {
+    if (!review || !editing) return;
+    const saved = await drawing.save(review.slug, editing.id, draft);
+    setEditing(null);
+    if (!saved.properties.mine_id) setOutlineId(saved.properties.id);
+  }, [review, editing, drawing]);
+  const deleteOutline = (o: Outline) => {
+    if (!review) return;
+    const { id, mine_id } = o.properties;
+    drawing.remove(review.slug, id).then(() => {
+      // The tags of a mine that was only in this file go with it.
+      if (!mine_id) { setOutlineId(null); if (review.sites[id]) work.saveSite(review.slug, id, { status: 'todo', tags: [], note: '' }); }
+    }, (e: Error) => window.alert(`${id} was not deleted. ${e.message}`));
+  };
   const ordered = useMemo(() => (data ? sortMines(data[view]) : []), [data, view]);
   const listed = useMemo(() => (review ? ordered.filter((m) => passes(review, filter, m)) : ordered), [ordered, review, filter]);
 
@@ -74,7 +112,7 @@ export default function App() {
     window.history.replaceState(null, '', `?${q}`);
   }, [data, view, reviewSlug, mine]);
 
-  const dialogOpen = downloads || newReview || editTags !== null || sourceTab !== null;
+  const dialogOpen = editing !== null || downloads || newReview || editTags !== null || sourceTab !== null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (dialogOpen) return;
@@ -104,7 +142,8 @@ export default function App() {
 
   return (
     <div className="h-full flex flex-col">
-      <header className="shrink-0 flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 bg-surface border-b border-line">
+      {/* While an outline is being drawn, nothing else can be clicked by accident. */}
+      <header inert={editing !== null} className="shrink-0 flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 bg-surface border-b border-line">
         <Brand />
         <div role="group" aria-label="Which mines to show" className="flex rounded-lg bg-surfaceAlt p-1">
           {(['all', 'iron'] as View[]).map((v) => (
@@ -136,7 +175,7 @@ export default function App() {
         </div>
       </header>
 
-      {[...(work.error ? [work.error] : []), ...work.problems].map((m) => (
+      {[...(work.error ? [work.error] : []), ...work.problems, ...drawing.problems].map((m) => (
         <p key={m} role="alert" className="shrink-0 px-4 py-2 text-[13px] bg-mark border-b border-line">{m}</p>
       ))}
       {error && (
@@ -149,7 +188,7 @@ export default function App() {
       {data && (
         <main className="relative flex-1 min-h-0 flex flex-col-reverse md:flex-row">
           {/* On narrow screens the card takes the list's place under the map instead of covering it. */}
-          <div className={`min-h-0 h-[46%] md:h-auto shrink-0 ${mine ? 'hidden md:block' : ''}`}>
+          <div inert={editing !== null} className={`min-h-0 h-[46%] md:h-auto shrink-0 transition-opacity ${editing ? 'opacity-40' : ''} ${mine || outline || editing ? 'hidden md:block' : ''}`}>
             <Sidebar
               key={view} rows={listed} view={view} selectedId={mine?.id ?? null} review={review} show={show}
               filters={review && (
@@ -162,27 +201,50 @@ export default function App() {
               onSelect={select} onFocus={(bbox) => { select(null); setFocus({ bbox }); }}
             />
           </div>
-          {mine && (
+          {mine && !editing && (
             <div className="min-h-0 h-[46%] shrink-0 md:absolute md:z-10 md:top-3 md:right-3 md:h-auto md:max-h-[calc(100%-24px)] md:w-[348px] md:flex md:rounded-xl md:shadow-float overflow-hidden border-t md:border-0 border-line">
               <MineCard
                 key={mine.id} mine={mine} data={data} view={view} onSource={setSourceTab} onClose={() => select(null)}
                 onShowMine={() => { setGemShown(true); setGemOpen({ id: mine.iron_mine_id, fit: true }); }}
-                review={review && (
+                review={review && (<>
+                  <OutlineSection
+                    name={review.name} slug={review.slug} editable={editable} outlines={myOutlines.filter((o) => o.properties.mine_id === mine.id)}
+                    holes={original?.type === 'Polygon' && original.coordinates.length > 1}
+                    onNew={() => setEditing({ title: `New outline for ${mine.shape === 'point' ? mine.iron_mine : mine.id}`, mine_id: mine.id, made: 'new', ring: null, id: null })}
+                    onCopy={original?.type === 'Polygon' ? () => open({ title: `Copy of ${mine.id}`, mine_id: mine.id, made: 'copy', ring: original.coordinates[0] as Ring, id: null }) : undefined}
+                    onEdit={edit} onDelete={deleteOutline} onZoom={(o) => zoomTo(o.geometry.coordinates[0])}
+                  />
                   <ReviewPanel
                     key={`${review.slug}/${mine.id}`} review={review} id={mine.id} hint={reviewHint(mine)} editable={editable} saving={work.saving} failed={work.error !== null}
                     onChange={(change) => work.saveSite(review.slug, mine.id, change)}
                     onRetry={work.retry} onNewTag={() => setEditTags('add')} onNext={next && (() => select(next.id))}
                   />
-                )}
+                </>)}
               />
+            </div>
+          )}
+          {review && outline && !editing && (
+            <div className="min-h-0 h-[46%] shrink-0 md:absolute md:z-10 md:top-3 md:right-3 md:h-auto md:max-h-[calc(100%-24px)] md:w-[348px] md:flex md:rounded-xl md:shadow-float overflow-hidden border-t md:border-0 border-line">
+              <OutlineCard key={outline.properties.id} outline={outline} onClose={() => setOutlineId(null)}>
+                <OutlineSection
+                  name={review.name} slug={review.slug} editable={editable} outlines={[outline]}
+                  onEdit={edit} onDelete={deleteOutline} onZoom={(o) => zoomTo(o.geometry.coordinates[0])}
+                />
+                <ReviewPanel
+                  key={`${review.slug}/${outline.properties.id}`} review={review} id={outline.properties.id} editable={editable} saving={work.saving} failed={work.error !== null}
+                  hint="You found this mine yourself, so there is no original data to compare with." onChange={(change) => work.saveSite(review.slug, outline.properties.id, change)}
+                  onRetry={work.retry} onNewTag={() => setEditTags('add')}
+                />
+              </OutlineCard>
             </div>
           )}
           <div className="relative flex-1 min-w-0 min-h-0">
             <MineMap
-              data={data} view={view} review={review} show={show} filter={filter} selected={mine} focus={focus}
+              data={data} view={view} review={review} show={show} byStatus={byStatus} filter={filter} selected={mine} focus={focus}
               gemShown={gemShown} gemMine={gemMine} gemFit={gemOpen?.fit ?? false} onSelect={select} onGem={openGem}
+              outlines={myOutlines} outline={outline} editing={editing} onOutline={openOutline} onSaveOutline={saveOutline} onEndEdit={() => setEditing(null)}
             />
-            <div className="absolute top-3 left-3 flex flex-col items-start gap-2">
+            <div className={`absolute top-3 left-3 flex flex-col items-start gap-2 ${editing ? 'hidden' : ''}`}>
               {review && (
                 <div role="group" aria-label="What the map shows" className="flex rounded-lg bg-surface shadow-float p-1">
                   {([['original', 'Original data'], ['tags', `${review.name}'s tags`]] as const).map(([id, label]) => (
@@ -191,6 +253,27 @@ export default function App() {
                       className={`h-8 px-3 rounded-md text-[13px] transition-colors ${show === id ? 'bg-ink text-surface font-medium' : 'text-ink hover:bg-surfaceAlt'}`}
                     >{label}</button>
                   ))}
+                </div>
+              )}
+              {editable && show === 'tags' && !mine && !outline && (
+                <button onClick={() => setEditing({ title: 'New mine', mine_id: null, made: 'new', ring: null, id: null })} className="btn shadow-float !border-transparent"><PenTool size={15} />Draw a new mine</button>
+              )}
+              {review && (
+                <div className="rounded-lg bg-surface shadow-float px-3 py-2 text-[13px]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={byStatus} onChange={(e) => setByStatus(e.target.checked)} className="w-4 h-4" />
+                    Show reviewed and not reviewed
+                  </label>
+                  {byStatus && (
+                    <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted">
+                      {STATUS_ORDER.map((s) => (
+                        <span key={s} className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full ring-1 ring-ink/30" style={{ background: STATUS[s].color }} />{STATUS[s].label}
+                          <span className="num">{num(ordered.filter((m) => siteOf(review, m.id).status === s).length)}</span>
+                        </span>
+                      ))}
+                    </p>
+                  )}
                 </div>
               )}
               <div className="rounded-lg bg-surface shadow-float px-3 py-2 text-[13px]">
@@ -211,7 +294,7 @@ export default function App() {
       )}
 
       {data && mine && sourceTab && <SourceDialog mine={mine} data={data} view={view} start={sourceTab} onClose={() => setSourceTab(null)} />}
-      {data && downloads && <DownloadDialog data={data} reviews={work.reviews} onClose={() => setDownloads(false)} />}
+      {data && downloads && <DownloadDialog data={data} reviews={work.reviews} outlinesOf={drawing.of} onClose={() => setDownloads(false)} />}
       {newReview && <NewReviewDialog onCreate={async (name) => openReview((await work.create(name)).slug)} onClose={() => setNewReview(false)} />}
       {review && editable && editTags && (
         <TagDialog review={review} addNew={editTags === 'add'} onSave={(tags) => work.saveTags(review.slug, tags)} onClose={() => setEditTags(null)} />
