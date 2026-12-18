@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+const token = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 export default {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -6,34 +8,13 @@ export default {
     extend: {
       // Themed through CSS variables (src/index.css) so dark mode is one class on <html>.
       colors: {
-        canvas: 'rgb(var(--c-canvas) / <alpha-value>)',
-        surface: 'rgb(var(--c-surface) / <alpha-value>)',
-        surfaceAlt: 'rgb(var(--c-surfaceAlt) / <alpha-value>)',
-        bubble: 'rgb(var(--c-bubble) / <alpha-value>)',
-        line: 'rgb(var(--c-line) / <alpha-value>)',
-        lineStrong: 'rgb(var(--c-lineStrong) / <alpha-value>)',
-        lineSoft: 'rgb(var(--c-lineSoft) / <alpha-value>)',
-        ink: 'rgb(var(--c-ink) / <alpha-value>)',
-        ink2: 'rgb(var(--c-ink2) / <alpha-value>)',
-        muted: 'rgb(var(--c-muted) / <alpha-value>)',
-        muted2: 'rgb(var(--c-muted2) / <alpha-value>)',
-        body: 'rgb(var(--c-body) / <alpha-value>)',
-        brand: 'rgb(var(--c-brand) / <alpha-value>)',
-        accent: 'rgb(var(--c-accent) / <alpha-value>)',
-        danger: 'rgb(var(--c-danger) / <alpha-value>)',
-        rail: 'rgb(var(--c-rail) / <alpha-value>)',
-        teal: 'rgb(var(--c-teal) / <alpha-value>)',
-        panel: 'rgb(var(--c-panel) / <alpha-value>)',
+        canvas: token('canvas'), surface: token('surface'), surfaceAlt: token('surfaceAlt'),
+        line: token('line'), ink: token('ink'), muted: token('muted'), accent: token('accent'),
+        mark: token('mark'),
       },
-      fontFamily: {
-        sans: ['Inter', 'system-ui', 'Segoe UI', 'Arial', 'sans-serif'],
-        serif: ['"Source Serif 4"', 'Charter', 'Georgia', 'serif'],
-      },
-      boxShadow: {
-        card: '0 1px 3px rgba(23,32,51,.08)',
-        float: '0 4px 16px rgba(23,32,51,.16)',
-      },
+      fontFamily: { sans: ['Inter', 'system-ui', 'Segoe UI', 'Arial', 'sans-serif'] },
+      boxShadow: { float: '0 4px 18px rgba(12,20,32,.22)' },
     },
   },
   plugins: [],
-}
+};

@@ -1,0 +1,14 @@
+{
+  "name": "Vijayant",
+  "created": "2026-12-16T03:44:28.915Z",
+  "tags": [
+    {"id":"iron-mine","name":"Iron mine","color":"#ff6a2b","status":"mine","meaning":"Iron ore is mined here."},
+    {"id":"manganese-mine","name":"Manganese mine","color":"#b57bff","status":"mine","meaning":"Manganese is mined here, not iron."},
+    {"id":"other-mine","name":"Other mine","color":"#a3e635","status":"mine","meaning":"A mine for another mineral, such as coal or limestone."},
+    {"id":"power-plant","name":"Power plant","color":"#38bdf8","status":"not_mine","meaning":"A power station or its ash ponds, with no mine."},
+    {"id":"factory","name":"Factory","color":"#2dd4bf","status":"not_mine","meaning":"A steel, cement or other plant, with no mine."},
+    {"id":"not-a-mine","name":"Not a mine","color":"#000000","status":"not_mine","meaning":"Anything else that is not a mine."},
+    {"id":"cannot-tell","name":"Can't tell","color":"#f5f0e1","status":"unsure","meaning":"The image is not clear enough to decide."}
+  ],
+  "sites": {}
+}

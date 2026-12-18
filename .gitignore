@@ -12,3 +12,4 @@ dist
 data/raw/
 pipeline/.venv/
 __pycache__/
+training/runs/
