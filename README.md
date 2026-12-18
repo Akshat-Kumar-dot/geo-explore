@@ -70,6 +70,11 @@ The switch at the bottom of the map changes the background. **Photo** is Esri's 
 Zoom in while drawing. A corner can only be placed as exactly as one screen pixel, and the tool warns you when that is
 more than 5 m. Outlines whose sides cross, or that fall outside India, can't be saved.
 
+**Drawn in Google Earth?** In Google Earth use **File > Export as KML file**, then press **From Google Earth** on a mine's
+card, or **Import from Google Earth** on the map for mines that are not in the list. Each polygon in the file opens in
+the drawing tool exactly as drawn. Check it on Sentinel-2 and save it, and it is stored like any other outline
+(`made` is `google-earth`). Holes are left out, and KMZ files must be unzipped first.
+
 ### Sharing your work
 
 Every change is saved straight away in `reviews/<your name>.json`. **Save** does the same on demand and shows when the site was last saved. The original data is never touched. To send your work

@@ -1,6 +1,7 @@
 /* What a file of drawn outlines holds, and the checks an outline must pass. Shared by the website
    and by the dev server that saves it (dev/outlinesApi.ts). */
 import { ReviewError } from './reviewFile.ts';
+import { pixelsOf, validZone } from './pixels.ts';
 
 /** [longitude, latitude] in WGS 84, the order GeoJSON uses. */
 export type Point = [number, number];
@@ -10,21 +11,29 @@ export interface OutlineInfo {
   id: string;
   /** The site it belongs to, or null for a mine that is not in the original data. */
   mine_id: string | null;
-  /** `copy` started from the original outline, `new` from an empty map. */
-  made: 'new' | 'copy';
+  /** `copy` started from the original outline, `new` from an empty map, `google-earth` from a KML file drawn there. */
+  made: 'new' | 'copy' | 'google-earth';
   /** The background that was showing when the last corner was placed. */
-  drawn_on: 'sentinel-2' | 'photo';
+  drawn_on: 'sentinel-2' | 'photo' | 'google-earth';
   /** The exact Sentinel-2 image it was checked on. Train on this one, so image and outline match. */
   sentinel_id: string | null;
   sentinel_date: string | null;
   photo_date: string | null;
   area_ha: number;
+  /** The pixel version: how many 10 m Sentinel-2 squares the model learns as mine, on the grid of this UTM zone. */
+  pixel_epsg: number;
+  pixel_squares: number;
+  pixel_area_ha: number;
   created: string;
   updated: string;
 }
-export interface Outline { type: 'Feature'; properties: OutlineInfo; geometry: { type: 'Polygon'; coordinates: Ring[] } }
+export interface Outline {
+  type: 'Feature'; properties: OutlineInfo; geometry: { type: 'Polygon'; coordinates: Ring[] };
+  /** The pixel version itself, along the edges of the squares. Programs that do not know it ignore it. */
+  pixels: { type: 'MultiPolygon'; coordinates: Ring[][] };
+}
 /** What the page sends. The server adds the id, area and dates. */
-export type OutlineDraft = Omit<OutlineInfo, 'id' | 'area_ha' | 'created' | 'updated'> & { ring: Ring };
+export type OutlineDraft = Omit<OutlineInfo, 'id' | 'area_ha' | 'pixel_squares' | 'pixel_area_ha' | 'created' | 'updated' | 'pixel_epsg'> & { ring: Ring; pixel_epsg: number | null };
 
 /** One person's outlines: outlines/<slug>.geojson. `next` is never reused, so an id always means one outline. */
 export interface OutlineFile { slug: string; next: number; features: Outline[] }
@@ -93,14 +102,17 @@ const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test
 export function cleanOutline(id: string, d: Partial<OutlineDraft>, created: string, updated: string): Outline {
   const ring = tidy(d.ring), problem = problemWith(ring);
   if (problem) throw new ReviewError(problem);
+  const px = pixelsOf(ring, validZone(d.pixel_epsg) ? d.pixel_epsg : null);
+  if (!px.squares) throw new ReviewError('The outline does not cover the middle of any 10 m Sentinel-2 square, so the model would learn nothing from it.');
   return {
     type: 'Feature',
     properties: {
-      id, mine_id: word(d.mine_id, 60), made: d.made === 'copy' ? 'copy' : 'new', drawn_on: d.drawn_on === 'photo' ? 'photo' : 'sentinel-2',
+      id, mine_id: word(d.mine_id, 60), made: d.made === 'copy' || d.made === 'google-earth' ? d.made : 'new', drawn_on: d.drawn_on === 'photo' || d.drawn_on === 'google-earth' ? d.drawn_on : 'sentinel-2',
       sentinel_id: word(d.sentinel_id, 80), sentinel_date: day(d.sentinel_date), photo_date: day(d.photo_date),
-      area_ha: Math.round(areaHa(ring) * 100) / 100, created, updated,
+      area_ha: Math.round(areaHa(ring) * 100) / 100, pixel_epsg: px.epsg, pixel_squares: px.squares, pixel_area_ha: px.squares / 100, created, updated,
     },
     geometry: { type: 'Polygon', coordinates: [ring] },
+    pixels: { type: 'MultiPolygon', coordinates: px.polygons },
   };
 }
 

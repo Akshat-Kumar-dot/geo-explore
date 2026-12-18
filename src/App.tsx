@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Moon, PenTool, Plus, Sun } from 'lucide-react';
+import { Download, Moon, PenTool, Plus, Sun, Upload } from 'lucide-react';
 import Brand from './components/Brand';
 import DownloadDialog from './components/DownloadDialog';
 import MineCard from './components/MineCard';
@@ -13,6 +13,7 @@ import Sidebar from './components/Sidebar';
 import SourceDialog, { type SourceTab } from './components/SourceDialog';
 import TagDialog from './components/TagDialog';
 import { BELTS, INDIA, VIEWS, loadData, num, reviewHint, sortMines, type AppData, type View } from './lib/data';
+import { readKml } from './lib/kml';
 import { useOutlines, type EditStart, type Outline, type OutlineDraft, type Ring } from './lib/outlines';
 import { CAN_SAVE, NO_FILTER, STATUS, STATUS_ORDER, isTyping, passes, siteOf, useReviews, type Filter, type Show } from './lib/reviews';
 
@@ -48,6 +49,8 @@ export default function App() {
   /** The open card of a mine that a reviewer added, and the outline being drawn. */
   const [outlineId, setOutlineId] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditStart | null>(null);
+  /** Polygons from a Google Earth file that are still to be checked, one after another. */
+  const [waiting, setWaiting] = useState<EditStart[]>([]);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
 
   useEffect(() => {
@@ -76,13 +79,37 @@ export default function App() {
     setFocus({ bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
   }, []);
   const open = (start: EditStart) => { if (start.ring) zoomTo(start.ring); setEditing(start); };
+  /** Opens the next imported polygon, or closes the drawing tool when there is none. */
+  const nextImport = () => {
+    const [first, ...rest] = waiting;
+    setWaiting(rest);
+    if (first) open(first); else setEditing(null);
+  };
+  /** Reads a KML file from Google Earth and opens its polygons one by one, so each is checked before it is saved. */
+  const importKml = (mine_id: string | null) => {
+    const pick = document.createElement('input');
+    pick.type = 'file'; pick.accept = '.kml,application/vnd.google-earth.kml+xml';
+    pick.onchange = async () => {
+      const file = pick.files?.[0];
+      if (!file) return;
+      try {
+        const found = readKml(await file.text());
+        const holes = found.filter((f) => f.holes).length;
+        if (holes) window.alert(`${holes} of the polygons have holes. Only their outer edge is imported.`);
+        const starts = found.map((f, i) => ({ title: `Google Earth: ${f.name}${found.length > 1 ? ` (${i + 1} of ${found.length})` : ''}`, mine_id, made: 'google-earth' as const, ring: f.ring, id: null }));
+        setWaiting(starts.slice(1));
+        open(starts[0]);
+      } catch (e) { window.alert(e instanceof Error ? e.message : String(e)); }
+    };
+    pick.click();
+  };
   const edit = (o: Outline) => open({ title: `Editing ${o.properties.id}`, mine_id: o.properties.mine_id, made: o.properties.made, ring: o.geometry.coordinates[0], id: o.properties.id });
-  const saveOutline = useCallback(async (draft: OutlineDraft) => {
+  const saveOutline = async (draft: OutlineDraft) => {
     if (!review || !editing) return;
     const saved = await drawing.save(review.slug, editing.id, draft);
-    setEditing(null);
+    nextImport();
     if (!saved.properties.mine_id) setOutlineId(saved.properties.id);
-  }, [review, editing, drawing]);
+  };
   const deleteOutline = (o: Outline) => {
     if (!review) return;
     const { id, mine_id } = o.properties;
@@ -212,7 +239,7 @@ export default function App() {
                     holes={original?.type === 'Polygon' && original.coordinates.length > 1}
                     onNew={() => setEditing({ title: `New outline for ${mine.shape === 'point' ? mine.iron_mine : mine.id}`, mine_id: mine.id, made: 'new', ring: null, id: null })}
                     onCopy={original?.type === 'Polygon' ? () => open({ title: `Copy of ${mine.id}`, mine_id: mine.id, made: 'copy', ring: original.coordinates[0] as Ring, id: null }) : undefined}
-                    onEdit={edit} onDelete={deleteOutline} onZoom={(o) => zoomTo(o.geometry.coordinates[0])}
+                    onImport={() => importKml(mine.id)} onEdit={edit} onDelete={deleteOutline} onZoom={(o) => zoomTo(o.geometry.coordinates[0])}
                   />
                   <ReviewPanel
                     key={`${review.slug}/${mine.id}`} review={review} id={mine.id} hint={reviewHint(mine)} editable={editable} saving={work.saving} failed={work.error !== null}
@@ -242,7 +269,7 @@ export default function App() {
             <MineMap
               data={data} view={view} review={review} show={show} byStatus={byStatus} filter={filter} selected={mine} focus={focus}
               gemShown={gemShown} gemMine={gemMine} gemFit={gemOpen?.fit ?? false} onSelect={select} onGem={openGem}
-              outlines={myOutlines} outline={outline} editing={editing} onOutline={openOutline} onSaveOutline={saveOutline} onEndEdit={() => setEditing(null)}
+              outlines={myOutlines} outline={outline} editing={editing} onOutline={openOutline} onSaveOutline={saveOutline} onEndEdit={nextImport}
             />
             <div className={`absolute top-3 left-3 flex flex-col items-start gap-2 ${editing ? 'hidden' : ''}`}>
               {review && (
@@ -257,6 +284,9 @@ export default function App() {
               )}
               {editable && show === 'tags' && !mine && !outline && (
                 <button onClick={() => setEditing({ title: 'New mine', mine_id: null, made: 'new', ring: null, id: null })} className="btn shadow-float !border-transparent"><PenTool size={15} />Draw a new mine</button>
+              )}
+              {editable && show === 'tags' && !mine && !outline && (
+                <button onClick={() => importKml(null)} className="btn shadow-float !border-transparent"><Upload size={15} />Import from Google Earth</button>
               )}
               {review && (
                 <div className="rounded-lg bg-surface shadow-float px-3 py-2 text-[13px]">

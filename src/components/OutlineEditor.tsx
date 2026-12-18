@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Redo2, Satellite, Undo2, X } from 'lucide-react';
-import type { Map as MLMap, MapMouseEvent } from 'maplibre-gl';
+import type { GeoJSONSource, Map as MLMap, MapMouseEvent } from 'maplibre-gl';
 import { TerraDraw, TerraDrawModeUndoRedo, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw';
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import { num } from '../lib/data';
 import { longDate, type Imagery } from '../lib/imagery';
 import { areaHa } from '../lib/outlineFile';
-import { OUTLINE_COLOR, checked, type EditStart, type OutlineDraft, type Ring } from '../lib/outlines';
+import { pixelsOf } from '../lib/pixels';
+import { OUTLINE_COLOR, PIXEL_COLOR, checked, type EditStart, type OutlineDraft, type Ring } from '../lib/outlines';
 
 const INK = '#101820';
 const CORNER = { pointWidth: 5, outline: 2 };
@@ -138,20 +139,36 @@ export default function OutlineEditor({ map, start, imagery, onSave, onClose }: 
     return () => window.removeEventListener('keydown', onKey);
   }, [go]);
 
-  const ring = shape.done && shape.ring ? checked(shape.ring) : null;
+  const ring = useMemo(() => (shape.done && shape.ring ? checked(shape.ring) : null), [shape]);
   const ready = ring !== null && ring.problem === null;
   const { scene } = imagery;
   // Set while rendering, so the outline counts as compared as soon as it and the image are on the screen together.
   if (ready && imagery.shown && scene && seenOn !== scene.id) setSeenOn(scene.id);
   const compared = scene !== null && seenOn === scene.id;
-  const noSentinel = imagery.failed || (!imagery.loading && !scene);
+
+  // The squares the model will learn as mine, worked out again whenever the outline changes.
+  const [showPixels, setShowPixels] = useState(true);
+  const epsg = scene?.epsg;
+  const px = useMemo(() => (ring && !ring.problem ? pixelsOf(ring.ring, epsg) : null), [ring, epsg]);
+  useEffect(() => {
+    const data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: px && showPixels ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: px.polygons } }] : [] };
+    const source = map.getSource<GeoJSONSource>('pixel-preview');
+    if (source) source.setData(data);
+    else {
+      map.addSource('pixel-preview', { type: 'geojson', data });
+      map.addLayer({ id: 'pixel-preview', type: 'fill', source: 'pixel-preview', paint: { 'fill-color': PIXEL_COLOR, 'fill-opacity': 0.38 } }, 'fill');
+      map.addLayer({ id: 'pixel-preview-line', type: 'line', source: 'pixel-preview', paint: { 'line-color': PIXEL_COLOR, 'line-width': 1 } }, 'fill');
+    }
+  }, [map, px, showPixels]);
+  useEffect(() => () => { for (const id of ['pixel-preview-line', 'pixel-preview']) if (map.getLayer(id)) map.removeLayer(id); if (map.getSource('pixel-preview')) map.removeSource('pixel-preview'); }, [map]);
+  const noSentinel = imagery.failed || (imagery.searched && !scene);
 
   const save = () => {
     if (!ready) return;
     setSaving(true); setError(null);
     onSave({
-      ring: ring.ring, mine_id: start.mine_id, made: start.made, drawn_on: drawnOn,
-      sentinel_id: compared ? scene.id : null, sentinel_date: compared ? scene.date : null, photo_date: imagery.photo,
+      ring: ring.ring, mine_id: start.mine_id, made: start.made, drawn_on: start.made === 'google-earth' && !changed ? 'google-earth' : drawnOn,
+      pixel_epsg: scene?.epsg ?? null, sentinel_id: compared ? scene.id : null, sentinel_date: compared ? scene.date : null, photo_date: imagery.photo,
     }).catch((e: Error) => { setSaving(false); setError(`Not saved. ${e.message}`); });
   };
   const close = () => { if (!changed || window.confirm('Close without saving? Your changes to this outline will be lost.')) onClose(); };
@@ -181,6 +198,15 @@ export default function OutlineEditor({ map, start, imagery, onSave, onClose }: 
       <dl className="flex flex-wrap gap-x-5 gap-y-0.5 px-3 py-1.5 border-t border-line text-[12px] text-muted num">
         <div><dt className="inline">Corners: </dt><dd className="inline text-ink">{shape.corners}</dd></div>
         {ready && <div><dt className="inline">Area: </dt><dd className="inline text-ink">{num(areaHa(ring.ring), 2)} ha</dd></div>}
+        {px && (
+          <div className="flex items-center gap-1.5">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={showPixels} onChange={(e) => setShowPixels(e.target.checked)} className="w-3.5 h-3.5" />
+              <span className="w-2.5 h-2.5 rounded-sm" style={{ background: PIXEL_COLOR }} />Pixel version:
+            </label>
+            <span className={px.squares ? 'text-ink' : 'font-medium text-ink'}>{px.squares ? `${num(px.squares, 0)} squares, ${num(px.squares / 100, 2)} ha` : 'no square at all'}</span>
+          </div>
+        )}
         <div><dt className="inline">Mouse: </dt><dd className="inline text-ink">{at ? `${at.lat.toFixed(6)}, ${at.lon.toFixed(6)}` : '–'}</dd></div>
         {ready && <div>{compared ? <>Checked on Sentinel-2, <span className="text-ink">{longDate(scene.date)}</span></> : noSentinel ? 'No Sentinel-2 image to check on' : 'Not checked on Sentinel-2 yet'}</div>}
       </dl>

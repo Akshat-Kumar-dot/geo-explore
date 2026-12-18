@@ -15,7 +15,7 @@ const MAX_SIDE = 1500;
 
 export interface Place { lon: number; lat: number }
 /** One satellite pass over the place. */
-export interface Scene { id: string; date: string; cloud: number; href: string; zone: string }
+export interface Scene { id: string; date: string; cloud: number; href: string; zone: string; epsg: number }
 export type Background = 'photo' | 'sentinel';
 
 export const longDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -39,7 +39,7 @@ async function findScenes({ lon, lat }: Place, year: number, signal: AbortSignal
   for (const { id, properties: p, assets: { visual: v } } of features) {
     const zone = utm(p['proj:epsg']), [x, y] = proj4(zone, [lon, lat]), [dx, , x0, , dy, y0] = v['proj:transform'], [rows, cols] = v['proj:shape'];
     const room = Math.min(x - x0, x0 + dx * cols - x, y0 - y, y - (y0 + dy * rows)), date = p.datetime.slice(0, 10);
-    if (room > (best.get(date)?.room ?? 0)) best.set(date, { id, date, cloud: p['eo:cloud_cover'], href: v.href, zone, room });
+    if (room > (best.get(date)?.room ?? 0)) best.set(date, { id, date, cloud: p['eo:cloud_cover'], href: v.href, zone, epsg: p['proj:epsg'], room });
   }
   return [...best.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -126,7 +126,9 @@ export interface Imagery {
   year: number; setYear: (y: number) => void;
   scenes: Scene[]; scene: Scene | null; setDate: (date: string) => void;
   /** True once the chosen Sentinel-2 image is on the screen and covers all of it. */
-  shown: boolean; loading: boolean; tooFar: boolean; message: string | null; failed: boolean; retry: () => void;
+  shown: boolean; loading: boolean;
+  /** True once the passes over the place have been looked up. */
+  searched: boolean; tooFar: boolean; message: string | null; failed: boolean; retry: () => void;
   photo: string | null;
 }
 
@@ -225,7 +227,7 @@ export function useImagery(map: MLMap | null, place: Place | null, ask: boolean)
                 : visible && cut.empty > 0.02 ? 'Part of the screen is outside this image.' : null);
 
   return {
-    background, setBackground, year, setYear, scenes, scene, setDate, shown: visible && !busy, loading: searching || (busy && active), tooFar, message, failed, retry,
+    background, setBackground, year, setYear, scenes, scene, setDate, shown: visible && !busy, searched: ready && wanted !== null, loading: searching || (busy && active), tooFar, message, failed, retry,
     photo: photo !== null && photo.key === spot ? photo.date : null,
   };
 }

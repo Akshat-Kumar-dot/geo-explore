@@ -8,7 +8,7 @@ import GemPopup from './GemPopup';
 import OutlineEditor from './OutlineEditor';
 import { ALL_COLOR, INDIA, TAGS, num, type AppData, type GemMine, type Mine, type MineCollection, type View } from '../lib/data';
 import { useImagery, type Place } from '../lib/imagery';
-import { OUTLINE_COLOR, middle, type EditStart, type Outline, type OutlineDraft } from '../lib/outlines';
+import { OUTLINE_COLOR, PIXEL_COLOR, middle, type EditStart, type Outline, type OutlineDraft } from '../lib/outlines';
 import { STATUS, passes, siteColor, siteOf, type Filter, type Review, type Show } from '../lib/reviews';
 
 /** Outlines are smaller than a pixel when zoomed out, so dots stand in for them until here. */
@@ -112,9 +112,10 @@ export default function MineMap({ data, view, review, show, byStatus, filter, se
       m.addLayer({ id: 'casing', type: 'line', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4 } });
       m.addLayer({ id: 'line', type: 'line', source: 'mines', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': COLOR, 'line-width': 2 } });
       m.addLayer({ id: 'selected', type: 'line', source: 'mines', filter: ['==', ['get', 'id'], ''], paint: { 'line-color': '#ffffff', 'line-width': 3.5 } });
-      m.addLayer({ id: 'drawn-fill', type: 'fill', source: 'drawn', paint: { 'fill-color': OUTLINE_COLOR, 'fill-opacity': 0.01 } });
-      m.addLayer({ id: 'drawn-casing', type: 'line', source: 'drawn', paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4.5 } });
-      m.addLayer({ id: 'drawn-line', type: 'line', source: 'drawn', paint: { 'line-color': OUTLINE_COLOR, 'line-width': 2.5 } });
+      m.addLayer({ id: 'drawn-pixels', type: 'fill', source: 'drawn', filter: ['==', ['get', 'kind'], 'pixels'], paint: { 'fill-color': PIXEL_COLOR, 'fill-opacity': 0.3 } });
+      m.addLayer({ id: 'drawn-fill', type: 'fill', source: 'drawn', filter: ['==', ['get', 'kind'], 'outline'], paint: { 'fill-color': OUTLINE_COLOR, 'fill-opacity': 0.01 } });
+      m.addLayer({ id: 'drawn-casing', type: 'line', source: 'drawn', filter: ['==', ['get', 'kind'], 'outline'], paint: { 'line-color': '#101820', 'line-opacity': 0.6, 'line-width': 4.5 } });
+      m.addLayer({ id: 'drawn-line', type: 'line', source: 'drawn', filter: ['==', ['get', 'kind'], 'outline'], paint: { 'line-color': OUTLINE_COLOR, 'line-width': 2.5 } });
       m.addLayer({
         id: 'dots', type: 'circle', source: 'dots', maxzoom: DOT_MAX_ZOOM,
         paint: { 'circle-color': COLOR, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2.6, 10, 5.5], 'circle-stroke-color': '#101820', 'circle-stroke-width': 1 },
@@ -174,7 +175,12 @@ export default function MineMap({ data, view, review, show, byStatus, filter, se
 
   const editedId = editing?.id ?? null;
   useEffect(() => {
-    map?.getSource<GeoJSONSource>('drawn')?.setData({ type: 'FeatureCollection', features: outlines.filter((o) => o.properties.id !== editedId) });
+    const kept = outlines.filter((o) => o.properties.id !== editedId);
+    // Each saved outline with its pixel version underneath.
+    map?.getSource<GeoJSONSource>('drawn')?.setData({ type: 'FeatureCollection', features: kept.flatMap((o): GeoJSON.Feature[] => [
+      { type: 'Feature', properties: { id: o.properties.id, kind: 'pixels' }, geometry: o.pixels },
+      { type: 'Feature', properties: { ...o.properties, kind: 'outline' }, geometry: o.geometry },
+    ]) });
   }, [map, outlines, editedId]);
 
   // While drawing, the original outline stays as a thin line to compare with.

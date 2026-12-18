@@ -57,6 +57,7 @@ export default function DownloadDialog({ data, reviews, outlinesOf, onClose }: {
       <h3 className="mt-6 text-[14px] font-semibold">Drawn outlines</h3>
       <p className="mt-1 text-[13px] text-muted">
         The outlines drawn here, with their tags and the Sentinel-2 image each one matches. Train on that same image.
+        The pixel version is made of the 10 m Sentinel-2 squares whose middle is inside the outline: exactly what the model learns.
       </p>
       {drawn.length > 0 ? (
         <ul className="mt-3 divide-y divide-line border-y border-line">
@@ -66,9 +67,14 @@ export default function DownloadDialog({ data, reviews, outlinesOf, onClose }: {
                 <div className="text-[14px]">{r.name}</div>
                 <div className="text-[12.5px] text-muted num">{num(outlines.length)} {outlines.length === 1 ? 'outline' : 'outlines'}, {num(outlines.filter((o) => o.properties.sentinel_id).length)} checked on Sentinel-2</div>
               </div>
-              <div className="flex gap-2">
-                {FORMATS.map((f) => (
-                  <button key={f.ext} onClick={() => downloadOutlines(r, outlines, sites, f.ext)} aria-label={`${r.name}'s outlines, ${f.label}`} className="btn"><Download size={14} />{f.label}</button>
+              <div className="flex flex-col gap-1.5">
+                {[false, true].map((pixels) => (
+                  <div key={String(pixels)} className="flex items-center justify-end gap-2">
+                    <span className="text-[12px] text-muted">{pixels ? 'Pixel version' : 'As drawn'}</span>
+                    {FORMATS.map((f) => (
+                      <button key={f.ext} onClick={() => downloadOutlines(r, outlines, sites, f.ext, pixels)} aria-label={`${r.name}'s outlines${pixels ? ', pixel version' : ''}, ${f.label}`} className="btn"><Download size={14} />{f.label}</button>
+                    ))}
+                  </div>
                 ))}
               </div>
             </li>

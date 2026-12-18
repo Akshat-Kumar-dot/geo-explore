@@ -7,9 +7,11 @@ export type { Outline, OutlineDraft, OutlineFile, Ring } from './outlineFile';
 
 /** Drawn outlines have one colour, which no original outline uses. */
 export const OUTLINE_COLOR = '#22d3ee';
+/** The pixel version: the 10 m squares the model learns as mine. */
+export const PIXEL_COLOR = '#fb923c';
 
 /** What the drawing tool opens with. */
-export interface EditStart { title: string; mine_id: string | null; made: 'new' | 'copy'; ring: Ring | null; id: string | null }
+export interface EditStart { title: string; mine_id: string | null; made: 'new' | 'copy' | 'google-earth'; ring: Ring | null; id: string | null }
 
 /** A ring that is ready to save, or what is still wrong with it. */
 export function checked(ring: Ring): { ring: Ring; problem: string | null } {
@@ -62,32 +64,38 @@ export function middle(ring: Ring): { lon: number; lat: number } {
 /* ---------------------------------- downloads ---------------------------------- */
 
 const COLUMNS = [
-  'id', 'mine_id', 'label', 'tags', 'reviewer', 'area_ha', 'lat', 'lon', 'sentinel_id', 'sentinel_date', 'photo_date', 'drawn_on', 'made',
+  'id', 'mine_id', 'label', 'tags', 'reviewer', 'area_ha', 'pixel_squares', 'pixel_area_ha', 'pixel_epsg', 'lat', 'lon', 'sentinel_id', 'sentinel_date', 'photo_date', 'drawn_on', 'made',
   'iron_mine', 'note', 'created', 'updated',
 ] as const;
 const xml = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-export function downloadOutlines(review: Review, outlines: Outline[], sites: MineCollection['features'], kind: 'csv' | 'geojson' | 'kml') {
+export function downloadOutlines(review: Review, outlines: Outline[], sites: MineCollection['features'], kind: 'csv' | 'geojson' | 'kml', pixels = false) {
   const mines = new Map<string, Mine>(sites.map((f) => [f.properties.id, f.properties]));
-  const rows = outlines.map(({ properties: p, geometry }) => {
+  const rows = outlines.map((o) => {
+    const { properties: p, geometry } = o;
     const site = p.mine_id ?? p.id, tags = tagsOf(review, site), at = middle(geometry.coordinates[0]);
     const row: Record<(typeof COLUMNS)[number], string | number | null> = {
       id: p.id, mine_id: p.mine_id, label: labelOf(tags), tags: tags.map((t) => t.name).join('; '), reviewer: review.name, area_ha: p.area_ha,
       lat: Math.round(at.lat * 1e6) / 1e6, lon: Math.round(at.lon * 1e6) / 1e6, sentinel_id: p.sentinel_id, sentinel_date: p.sentinel_date,
-      photo_date: p.photo_date, drawn_on: p.drawn_on, made: p.made, iron_mine: (p.mine_id && mines.get(p.mine_id)?.iron_mine) || null,
+      pixel_squares: p.pixel_squares, pixel_area_ha: p.pixel_area_ha, pixel_epsg: p.pixel_epsg, photo_date: p.photo_date, drawn_on: p.drawn_on, made: p.made, iron_mine: (p.mine_id && mines.get(p.mine_id)?.iron_mine) || null,
       note: siteOf(review, site).note, created: p.created, updated: p.updated,
     };
-    return { row, geometry };
+    return { row, geometry, square: o.pixels };
   });
-  const points = (g: Outline['geometry'], a: string, b: string) => g.coordinates[0].map((c) => c.join(a)).join(b);
+  const ring = (r: Ring, a: string, b: string) => r.map((c) => c.join(a)).join(b);
+  const wkt = (r: (typeof rows)[number]) => pixels
+    ? `MULTIPOLYGON (${r.square.coordinates.map((poly) => `(${poly.map((x) => `(${ring(x, ' ', ', ')})`).join(', ')})`).join(', ')})`
+    : `POLYGON ((${ring(r.geometry.coordinates[0], ' ', ', ')}))`;
+  const kmlShape = (r: (typeof rows)[number]) => (pixels ? r.square.coordinates : [r.geometry.coordinates]).map((poly) =>
+    `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ring(poly[0], ',', ' ')}</coordinates></LinearRing></outerBoundaryIs>${poly.slice(1).map((h) => `<innerBoundaryIs><LinearRing><coordinates>${ring(h, ',', ' ')}</coordinates></LinearRing></innerBoundaryIs>`).join('')}</Polygon>`).join('');
   const body = kind === 'geojson'
-    ? JSON.stringify({ type: 'FeatureCollection', features: rows.map((r) => ({ type: 'Feature', properties: r.row, geometry: r.geometry })) })
+    ? JSON.stringify({ type: 'FeatureCollection', features: rows.map((r) => ({ type: 'Feature', properties: r.row, geometry: pixels ? r.square : r.geometry })) })
     : kind === 'csv'
-      // The outline itself is the last column, as text that QGIS and Python can read.
-      ? csv([...COLUMNS, 'outline_wkt'], rows.map((r) => ({ ...r.row, outline_wkt: `POLYGON ((${points(r.geometry, ' ', ', ')}))` })))
-      : `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(review.name)}'s mine outlines</name>
-<Style id="o"><LineStyle><color>ffeed322</color><width>2</width></LineStyle><PolyStyle><color>33eed322</color></PolyStyle></Style>
-${rows.map((r) => `<Placemark><name>${xml(r.row.id)}</name><styleUrl>#o</styleUrl><ExtendedData>${COLUMNS.map((c) => `<Data name="${c}"><value>${xml(r.row[c])}</value></Data>`).join('')}</ExtendedData><Polygon><outerBoundaryIs><LinearRing><coordinates>${points(r.geometry, ',', ' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('\n')}
+      // The shape itself is the last column, as text that QGIS and Python can read.
+      ? csv([...COLUMNS, 'outline_wkt'], rows.map((r) => ({ ...r.row, outline_wkt: wkt(r) })))
+      : `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(review.name)}'s mine outlines${pixels ? ', pixel version' : ''}</name>
+<Style id="o"><LineStyle><color>${pixels ? 'ff3c92fb' : 'ffeed322'}</color><width>2</width></LineStyle><PolyStyle><color>${pixels ? '553c92fb' : '33eed322'}</color></PolyStyle></Style>
+${rows.map((r) => `<Placemark><name>${xml(r.row.id)}</name><styleUrl>#o</styleUrl><ExtendedData>${COLUMNS.map((c) => `<Data name="${c}"><value>${xml(r.row[c])}</value></Data>`).join('')}</ExtendedData>${pixels && r.square.coordinates.length > 1 ? `<MultiGeometry>${kmlShape(r)}</MultiGeometry>` : kmlShape(r)}</Placemark>`).join('\n')}
 </Document></kml>\n`;
-  saveFile(`${review.slug}_outlines`, kind, body);
+  saveFile(`${review.slug}_outlines${pixels ? '_pixels' : ''}`, kind, body);
 }
